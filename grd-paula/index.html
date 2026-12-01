@@ -35,6 +35,7 @@ main{max-width:560px;margin:0 auto;padding:16px}
     <button class="end" id="end">End</button>
   </div>
   <div class="warn" id="warn"></div>
+  <div id="dbg" style="font:12px monospace;color:#888;margin-top:10px;white-space:pre-wrap"></div>
   <div id="cards"></div>
 </main>
 <script type="module">
@@ -84,6 +85,7 @@ vapi.on("call-start", () => {
 vapi.on("speech-start", () => { orb.classList.add("talk"); orb.textContent = "Paula"; });
 vapi.on("speech-end", () => { orb.classList.remove("talk"); if (live) orb.textContent = "Listening"; });
 vapi.on("message", (m) => {
+  if (m && m.type !== "transcript" && m.type !== "speech-update" && m.type !== "conversation-update") { dbgLine(m.type + (m.status ? ":" + m.status : "") + (m.endedReason ? " (" + m.endedReason + ")" : "")); }
   if (!(m && m.type === "transcript" && m.transcriptType === "final" && m.transcript)) return;
   const who = m.role === "assistant" ? "Paula" : "Paul";
   lines.push(who + ": " + m.transcript); $("cap").textContent = who + ": " + m.transcript;
@@ -97,6 +99,8 @@ function ended() {
   lines = [];
 }
 vapi.on("call-end", ended);
+function dbgLine(t) { const d = $("dbg"); d.textContent = (new Date().toLocaleTimeString() + " " + t + "\n" + d.textContent).slice(0, 1200); }
+vapi.on("error", (e) => { try { dbgLine("ERROR " + JSON.stringify(e).slice(0, 400)); } catch (x) {} });
 vapi.on("error", () => { $("status").textContent = "The call dropped. Tap to talk again."; ended(); });
 $("end").onclick = () => { try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); };
 

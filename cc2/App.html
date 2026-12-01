@@ -1,0 +1,295 @@
+<script>
+/* GRD Command Center (simple): photos, Paula, calendar, articles. Server code unchanged (Code.gs, Auth.gs, PaulCalendar.gs). */
+var DATA = null, VIEW = 'home', ART = null, PHASE = 'before';
+var LIVE = (typeof google !== 'undefined' && google.script && google.script.run);
+function $(id) { return document.getElementById(id); }
+function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+var BOOTV = window.BOOT || {}, APPURL = '';
+var TOKEN = lsGet('grdDev') || '';
+if (BOOTV.d && BOOTV.d !== TOKEN) { TOKEN = BOOTV.d; lsSet('grdDev', TOKEN); }
+function cred() { return TOKEN ? 'D:' + TOKEN : ''; }
+function devName() { var u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android phone' : 'Computer'; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function toast(m, ms) { var t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, ms || 2600); }
+function when(s) { var x = s ? new Date(s) : null; return x ? x.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+function call(fn) {
+  var args = [].slice.call(arguments, 1);
+  return new Promise(function (res, rej) {
+    var r = google.script.run.withSuccessHandler(function (x) { if (x && x.error) rej(new Error(x.error)); else res(x); }).withFailureHandler(rej);
+    r[fn].apply(r, [cred()].concat(args));
+  });
+}
+function callOpen(fn) {
+  var args = [].slice.call(arguments, 1);
+  return new Promise(function (res, rej) { var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej); r[fn].apply(r, args); });
+}
+
+// ---------- sign-in overlay ----------
+function overlay(html) { if (html == null) { $('overlay').classList.add('hide'); return; } $('ov-body').innerHTML = html; $('overlay').classList.remove('hide'); }
+function notSetUp() { overlay('<p><b>This phone isn\'t set up yet.</b></p><p>Open the setup link Jason sent you on this phone. That\'s it, no passwords.</p>'); }
+function authErr(msg) {
+  if (/^DEVICE:/.test(String(msg))) { if (TOKEN) { TOKEN = ''; lsSet('grdDev', ''); } notSetUp(); return true; }
+  return false;
+}
+function homeGuide() {
+  var link = APPURL && TOKEN ? APPURL + '?d=' + TOKEN : '', ios = /iPhone|iPad/.test(navigator.userAgent);
+  overlay('<p style="font-size:22px;color:#fff"><b>✓ You\'re set up</b></p>'
+    + '<div class="hg"><b>Put it on your home screen</b><ol>'
+    + (link ? '<li>Tap <b>Open my app</b> below.</li>' : '')
+    + (ios ? '<li>Tap <b>Share</b> (square with the arrow), then <b>Add to Home Screen</b>.</li>' : '<li>Tap <b>⋮</b>, then <b>Add to Home screen</b>.</li>')
+    + '<li>From now on, open it from the icon.</li></ol></div>'
+    + (link ? '<a class="btn red" href="' + esc(link) + '" target="_top">Open my app</a><div style="height:10px"></div>' : '')
+    + '<button class="btn ghost" id="guide-skip" style="background:transparent;color:#fff;border-color:#55575E">Open it here</button>');
+}
+function boot() {
+  if (!LIVE) { overlay('<p>Open this from the GRD Command Center link.</p>'); return; }
+  if (BOOTV.setup) {
+    overlay('<div class="spin"></div><p>Setting up this phone...</p>');
+    callOpen('redeemSetup', BOOTV.setup, devName()).then(function (r) {
+      BOOTV.setup = '';
+      if (r && r.error) { if (TOKEN) return load(); return notSetUp(); }
+      TOKEN = r.token; lsSet('grdDev', TOKEN); APPURL = r.appUrl || ''; homeGuide();
+    }).catch(function () { overlay('<p>No signal? Open the setup link again.</p>'); });
+    return;
+  }
+  if (!TOKEN) return notSetUp();
+  load();
+}
+function load() {
+  if (!DATA) overlay('<div class="spin"></div>');
+  return call('getData').then(function (x) { DATA = x; overlay(null); renderAll(); })
+    .catch(function (e) { if (!authErr(e.message)) { if (DATA) toast('No signal? Could not refresh.'); else overlay('<p>Couldn\'t load. Check your signal.</p><button class="btn red" id="retry">Try again</button>'); } });
+}
+
+// ---------- navigation (Back works) ----------
+var VIEWS = ['home', 'photos', 'paula', 'cal', 'arts', 'art'];
+function show(v, push) {
+  if (VIEWS.indexOf(v) < 0) v = 'home';
+  VIEW = v;
+  VIEWS.forEach(function (k) { $('v-' + k).classList.toggle('hide', k !== v); });
+  $('backbtn').classList.toggle('hide', v === 'home');
+  window.scrollTo(0, 0);
+  if (push !== false && LIVE && google.script.history) google.script.history.push({ v: v }, null, v);
+  if (v === 'cal') loadCal();
+}
+function goBack() {
+  if (VIEW === 'art') return show('arts');
+  show('home');
+}
+
+// ---------- home ----------
+function articles() {
+  return ((DATA && DATA.approvals) || []).filter(function (a) { return /article|blog/i.test(a['Type'] || '') && a['Status'] !== 'Draft'; });
+}
+function renderAll() {
+  var waiting = articles().filter(function (a) { return a['Status'] === 'Waiting on Paul'; }).length;
+  $('artcount').textContent = waiting; $('artcount').classList.toggle('hide', !waiting);
+  $('jobs').innerHTML = ((DATA && DATA.jobs) || []).map(function (j) { return '<option value="' + esc(j.name) + '">'; }).join('');
+  renderRecent(); renderArts();
+}
+
+// ---------- photos ----------
+function renderRecent() {
+  var p = ((DATA && DATA.photos) || []).slice(0, 8);
+  $('ph-recent').innerHTML = p.length ? p.map(function (r) { return '<div class="it"><b>' + esc(r['Job']) + ' · ' + esc(r['Phase']) + '</b><span>' + esc(when(r['Uploaded'])) + '</span></div>'; }).join('')
+    : '<div class="it"><span>Nothing yet. Snap a few on your next job.</span></div>';
+}
+function shrink(file) {
+  return new Promise(function (res, rej) {
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var max = 1800, w = img.width, h = img.height, k = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = function () { rej(new Error('Could not read that photo.')); };
+    img.src = url;
+  });
+}
+function uploadFiles(files) {
+  var job = $('ph-job').value.trim();
+  if (!job) { toast('Type the job name first.'); $('ph-job').focus(); return; }
+  var list = [].slice.call(files), done = 0, btn = $('ph-go');
+  btn.disabled = true; $('ph-thumbs').innerHTML = '';
+  var next = function (i) {
+    if (i >= list.length) {
+      btn.disabled = false; $('ph-status').textContent = '✓ ' + done + ' photo' + (done === 1 ? '' : 's') + ' sent for ' + job + '. Thanks!';
+      load(); return;
+    }
+    $('ph-status').textContent = 'Sending ' + (i + 1) + ' of ' + list.length + '...';
+    shrink(list[i]).then(function (dataUrl) {
+      $('ph-thumbs').insertAdjacentHTML('beforeend', '<img src="' + dataUrl + '" alt="">');
+      return call('uploadPhoto', { job: job, phase: PHASE, dataUrl: dataUrl, index: i + 1 });
+    }).then(function () { done++; next(i + 1); })
+      .catch(function (e) { btn.disabled = false; $('ph-status').textContent = 'Stopped: ' + e.message + ' (' + done + ' sent). Try again.'; });
+  };
+  next(0);
+}
+
+// ---------- calendar ----------
+function loadCal() {
+  call('pcUpcoming').then(function (evs) {
+    $('cal-list').innerHTML = evs.length ? evs.map(function (e) { return '<div class="it"><b>' + esc(e.title) + '</b><span>' + esc(e.when) + (e.where ? ' · ' + esc(e.where) : '') + '</span></div>'; }).join('')
+      : '<div class="it"><span>Nothing on the calendar for the next two weeks.</span></div>';
+  }).catch(function (e) { $('cal-list').innerHTML = '<div class="it"><span>Couldn\'t load the calendar. ' + esc(e.message) + '</span></div>'; });
+}
+function guessType(t) { return /estimate|quote|look at/i.test(t) ? 'Estimate visit' : /off|vacation|personal|doctor|blocked/i.test(t) ? 'Personal / blocked' : /job|work|install|demo|frame|build/i.test(t) ? 'Job / work day' : 'Other'; }
+function addEvent(o, force) {
+  return call('pcAdd', { type: guessType(o.title), title: o.title, date: o.date, time: o.time, minutes: o.minutes, notes: o.notes || '', force: !!force });
+}
+$('c-add').addEventListener('click', function () {
+  var o = { title: $('c-title').value.trim(), date: $('c-date').value, time: $('c-time').value, minutes: Number($('c-min').value) };
+  if (!o.title) return toast('What is it?');
+  if (!o.date) return toast('Pick a day.');
+  var b = this; b.disabled = true;
+  var go = function (force) {
+    addEvent(o, force).then(function (r) {
+      if (r && r.conflict) { b.disabled = false; if (confirmBox('That overlaps: ' + r.conflict.join(', ') + '. Add it anyway?')) go(true); return; }
+      b.disabled = false; toast('✓ Added for ' + r.when); $('c-title').value = ''; loadCal();
+    }).catch(function (e) { b.disabled = false; toast(e.message, 4000); });
+  };
+  go(false);
+});
+function confirmBox(msg) { return window.confirm(msg); }
+
+// ---------- articles ----------
+function renderArts() {
+  var a = articles();
+  $('art-list').innerHTML = a.length ? a.map(function (r, i) {
+    var tag = r['Status'] === 'Waiting on Paul' ? '<span style="color:var(--red);font-weight:700">New</span> · ' : '';
+    return '<div class="it" data-art="' + i + '" style="cursor:pointer"><b>' + esc(r['Title']) + '</b><span>' + tag + esc(r['Summary'] || '') + '</span></div>';
+  }).join('') : '<div class="it"><span>No articles right now.</span></div>';
+}
+function md(s) {
+  var out = [], inList = false;
+  String(s || '').split('\n').forEach(function (line) {
+    var t = esc(line).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/_(.+?)_/g, '<i>$1</i>').replace(/\[(.+?)\]\((.+?)\)/g, '$1');
+    if (/^\s*[-*] /.test(line)) { if (!inList) { out.push('<ul>'); inList = true; } out.push('<li>' + t.replace(/^\s*[-*] /, '') + '</li>'); return; }
+    if (inList) { out.push('</ul>'); inList = false; }
+    if (/^### /.test(line)) out.push('<h3>' + t.slice(4) + '</h3>');
+    else if (/^## /.test(line)) out.push('<h2>' + t.slice(3) + '</h2>');
+    else if (/^# /.test(line)) out.push('<h1>' + t.slice(2) + '</h1>');
+    else if (t.trim()) out.push('<p>' + t + '</p>');
+  });
+  if (inList) out.push('</ul>');
+  return out.join('');
+}
+function openArt(i) {
+  ART = articles()[i]; if (!ART) return;
+  $('art-body').innerHTML = md(ART['Copy text'] || ('# ' + ART['Title'] + '\n\n' + (ART['Summary'] || '')));
+  $('art-ok').classList.toggle('hide', ART['Status'] !== 'Waiting on Paul');
+  show('art');
+}
+$('art-ok').addEventListener('click', function () {
+  if (!ART) return; var b = this; b.disabled = true;
+  call('decideApproval', { id: ART['ID'], decision: 'Approved', notes: '' }).then(function () { b.disabled = false; toast('👍 Thanks!'); load(); show('arts'); })
+    .catch(function (e) { b.disabled = false; toast(e.message, 4000); });
+});
+
+// ---------- Paula (voice) ----------
+var vapi = null, chrono = null, paLive = false, paLines = [], paSeen = {};
+var PA_KEY = '8126359c-d121-47eb-855d-7167d44e6f88', PA_ASSISTANT = 'dea2ff86-9283-4ddd-971b-42654b5f7617';
+function paPrompt() {
+  var now = new Date();
+  return 'For this entire call you are ONLY Paula, the assistant for GRD Construction, talking with the owner, Paul Dopson, inside his Command Center app. Ignore any other identity or receptionist instructions. '
+    + 'Today is ' + now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ', and it is ' + now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' Central time.\n'
+    + 'You help Paul with two things: (1) putting things on his calendar, and (2) passing anything else along to Jason and the AIGL team (website changes, photos, questions, notes). Everything he says is sent to Jason after the call.\n'
+    + 'Talk like a friendly, quick office assistant. Short sentences. One question at a time.\n'
+    + 'CALENDAR: when he wants something on the calendar, make sure you know what it is, which day, the start time, and about how long. Ask only for what is missing. Then say ONE line in exactly this format, with the real values:\n'
+    + '"Calendar: <what it is>, <weekday> <month> <day> at <time> for <length>."\n'
+    + 'Example: "Calendar: Estimate for the Smith kitchen, Thursday December 4 at 2 PM for 1 hour." Then say: "Tap Add on your screen and it\'s on there." If he changes something, say a new Calendar line.\n'
+    + 'ANYTHING ELSE: repeat it back in one sentence and tell him you\'ll pass it to Jason.\n'
+    + 'Never make up prices or promises. When he is done, say bye.';
+}
+function loadLibs() {
+  if (vapi) return Promise.resolve();
+  return Promise.all([import('https://esm.sh/@vapi-ai/web@2.3.10'), import('https://esm.sh/chrono-node@2.7.7')]).then(function (m) {
+    var Vapi = m[0].default; chrono = m[1];
+    vapi = new Vapi(PA_KEY);
+    vapi.on('call-start', function () {
+      paLive = true; $('pa-orb').classList.add('live'); $('pa-orb').textContent = 'Listening'; $('pa-end').classList.remove('hide');
+      $('pa-status').textContent = 'Talk normally. Tap End when you\'re done.';
+      try { vapi.send({ type: 'add-message', message: { role: 'system', content: paPrompt() }, triggerResponseEnabled: false }); } catch (e) {}
+    });
+    vapi.on('speech-start', function () { $('pa-orb').classList.add('talk'); $('pa-orb').textContent = 'Paula'; });
+    vapi.on('speech-end', function () { $('pa-orb').classList.remove('talk'); if (paLive) $('pa-orb').textContent = 'Listening'; });
+    vapi.on('message', function (m) {
+      if (!(m && m.type === 'transcript' && m.transcriptType === 'final' && m.transcript)) return;
+      var who = m.role === 'assistant' ? 'Paula' : 'Paul';
+      paLines.push(who + ': ' + m.transcript); $('pa-cap').textContent = who + ': ' + m.transcript;
+      if (who === 'Paula') paCalendar(m.transcript);
+    });
+    vapi.on('call-end', paEnded);
+    vapi.on('error', function () { $('pa-status').textContent = 'The call dropped. Tap to talk again.'; paEnded(); });
+  });
+}
+var PA_BUF = '';
+function paCalendar(text) {
+  PA_BUF = (PA_BUF + ' ' + text).slice(-400);
+  var m = PA_BUF.match(/calendar:\s*([^,]+),\s*(.+?\bat\b.+?)(?:\.|$)/i);
+  if (!m) return;
+  var title = m[1].trim(), rest = m[2].trim(), key = (title + rest).toLowerCase();
+  if (paSeen[key]) return; paSeen[key] = 1; PA_BUF = '';
+  var r = chrono.parse(rest, new Date(), { forwardDate: true })[0];
+  if (!r) return;
+  var s = r.start.date(), mins = 60, dm = rest.match(/for\s+(an?|one|half an|\d+(?:\.\d+)?|two|three|four)\s*(hour|hours|hr|hrs|minutes|mins?)/i);
+  if (dm) {
+    var words = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, 'half an': 0.5 }, n = words[dm[1].toLowerCase()] != null ? words[dm[1].toLowerCase()] : Number(dm[1]);
+    mins = /min/i.test(dm[2]) ? n : n * 60;
+  } else if (/all day/i.test(rest)) mins = 480;
+  var o = { title: title, date: s.getFullYear() + '-' + pad(s.getMonth() + 1) + '-' + pad(s.getDate()), time: pad(s.getHours()) + ':' + pad(s.getMinutes()), minutes: Math.round(mins), notes: 'Added by talking to Paula in the Command Center.' };
+  var id = 'cc' + Date.now();
+  $('pa-cards').insertAdjacentHTML('afterbegin', '<div class="calcard" id="' + id + '"><b>📅 ' + esc(title) + '</b><div>' + esc(s.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ' · ' + (mins >= 60 ? (mins / 60) + ' hr' : mins + ' min') + '</div><div class="row"><button class="ok">Add</button><button class="no">Skip</button></div></div>');
+  var card = $(id);
+  card.querySelector('.no').onclick = function () { card.remove(); };
+  card.querySelector('.ok').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = 'Adding...';
+    var go = function (force) {
+      addEvent(o, force).then(function (res) {
+        if (res && res.conflict) { if (confirmBox('That overlaps: ' + res.conflict.join(', ') + '. Add it anyway?')) return go(true); b.disabled = false; b.textContent = 'Add'; return; }
+        card.querySelector('.row').innerHTML = '<b style="color:var(--green)">✓ On your calendar</b>';
+      }).catch(function (e) { b.disabled = false; b.textContent = 'Add'; toast(e.message, 4000); });
+    };
+    go(false);
+  };
+}
+function paEnded() {
+  if (!paLive && !$('pa-orb').classList.contains('live')) return;
+  paLive = false; $('pa-orb').classList.remove('live', 'talk'); $('pa-orb').textContent = 'Tap to talk'; $('pa-end').classList.add('hide');
+  $('pa-status').textContent = 'Done. Jason gets a copy of what you said.';
+  var said = paLines.filter(function (l) { return l.indexOf('Paul:') === 0; }).length;
+  if (said) call('saveRequest', { transcript: 'Talked to Paula in the Command Center:\n' + paLines.join('\n') }).catch(function () {});
+  paLines = [];
+}
+$('pa-orb').addEventListener('click', function () {
+  if (paLive) return;
+  var o = this; o.textContent = 'Connecting...'; $('pa-status').textContent = 'Allow the microphone if it asks.';
+  loadLibs().then(function () {
+    return vapi.start(PA_ASSISTANT, { firstMessage: 'Hey Paul, it\'s Paula. What can I do for you?', voice: { provider: '11labs', voiceId: 'EXAVITQu4vr4xnSDxMaL' }, maxDurationSeconds: 900 });
+  }).catch(function () { o.textContent = 'Tap to talk'; $('pa-status').textContent = 'Couldn\'t start. Make sure the microphone is allowed, then tap again.'; });
+});
+$('pa-end').addEventListener('click', function () { try { vapi.stop(); } catch (e) {} setTimeout(paEnded, 600); });
+
+// ---------- clicks ----------
+document.addEventListener('click', function (e) {
+  var g = e.target.closest('[data-go]'); if (g) { show(g.getAttribute('data-go')); return; }
+  var a = e.target.closest('[data-art]'); if (a) { openArt(Number(a.getAttribute('data-art'))); return; }
+  var p = e.target.closest('#ph-phase button');
+  if (p) { PHASE = p.getAttribute('data-p'); [].forEach.call(document.querySelectorAll('#ph-phase button'), function (b) { b.classList.toggle('on', b === p); }); return; }
+  if (e.target.id === 'guide-skip') { overlay(null); load(); return; }
+  if (e.target.id === 'retry') { load(); return; }
+});
+$('backbtn').addEventListener('click', function () { goBack(); });
+$('ph-go').addEventListener('click', function () { if (!$('ph-job').value.trim()) { toast('Type the job name first.'); $('ph-job').focus(); return; } $('ph-file').click(); });
+$('ph-file').addEventListener('change', function () { if (this.files.length) uploadFiles(this.files); this.value = ''; });
+(function () { var t = new Date(); $('c-date').value = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); })();
+if (LIVE && google.script.history) {
+  google.script.history.setChangeHandler(function (e) { show((e.state && e.state.v) || 'home', false); });
+  google.script.history.replace({ v: 'home' }, null, '');
+}
+boot();
+</script>

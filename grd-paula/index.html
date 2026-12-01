@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0E10">
+<meta name="robots" content="noindex">
+<title>Talk to Paula · GRD</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--red:#D21F26;--black:#0E0E10;--bg:#EDEEF0;--muted:#585D66;--line:#D8DADF;--green:#18884A}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Inter,Arial,sans-serif;color:#121316;font-size:17px}
+header{background:var(--black);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 14px 12px;border-bottom:3px solid var(--red);display:flex;align-items:center;gap:12px}
+header a{background:#2A2B30;color:#fff;text-decoration:none;font-weight:700;padding:10px 14px;border-radius:12px}
+header b{font-family:Anton,Impact,sans-serif;font-weight:400;font-size:22px;letter-spacing:.03em}
+main{max-width:560px;margin:0 auto;padding:16px}
+.box{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.1);text-align:center}
+.orb{width:180px;height:180px;border-radius:50%;border:0;background:var(--red);color:#fff;font-size:22px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px rgba(210,31,38,.35)}
+.orb.live{background:var(--black)}.orb.talk{animation:p 1s infinite}@keyframes p{50%{transform:scale(1.05)}}
+.cap{min-height:44px;color:var(--muted);margin-top:12px}
+.end{display:none;width:100%;margin-top:12px;padding:16px;border:0;border-radius:14px;background:var(--black);color:#fff;font-size:19px;font-weight:800}
+.card{border:2px solid var(--red);border-radius:14px;padding:14px;margin-top:14px;background:#fff}
+.card .row{display:flex;gap:8px;margin-top:10px}.card button{flex:1;padding:13px;border-radius:10px;border:0;font-weight:800;font-size:16px}
+.ok{background:var(--green);color:#fff}.no{background:#eee}
+.warn{background:#fff4e5;border-radius:12px;padding:12px;margin-top:12px;display:none}
+</style>
+</head>
+<body>
+<header><a id="back" href="#">‹ Back</a><b>Talk to Paula</b></header>
+<main>
+  <div class="box">
+    <button class="orb" id="orb">Tap to talk</button>
+    <div class="cap" id="status">Tell her what to put on your calendar, or anything you need from us.</div>
+    <div class="cap" id="cap"></div>
+    <button class="end" id="end">End</button>
+  </div>
+  <div class="warn" id="warn"></div>
+  <div id="cards"></div>
+</main>
+<script type="module">
+import Vapi from "https://esm.sh/@vapi-ai/web@2.3.10";
+import * as chrono from "https://esm.sh/chrono-node@2.7.7";
+const EXEC = "https://script.google.com/macros/s/AKfycbxVNJObn8S805ns96aI8dg9q3k3_3yZ1x4o0ojKaEz3OVPfoM4q71T898_o1rr6EB2yhA/exec";
+const h = new URLSearchParams(location.hash.slice(1));
+let T = h.get("t") || ""; try { if (T) localStorage.setItem("grdPaulaT", T); else T = localStorage.getItem("grdPaulaT") || ""; } catch (x) {}
+if (location.hash) history.replaceState(null, "", location.pathname);
+const $ = (id) => document.getElementById(id);
+$("back").href = T ? EXEC + "?d=" + T : EXEC;
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pad = (n) => (n < 10 ? "0" : "") + n;
+async function api(action, extra) {
+  const r = await fetch(EXEC, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ action, t: T }, extra || {})) });
+  const j = await r.json(); if (j && j.error) throw new Error(j.error.replace(/^DEVICE:\s*/, "")); return j;
+}
+if (!T) { $("warn").style.display = "block"; $("warn").textContent = "Open Paula from your GRD Command Center so she can reach your calendar."; }
+
+function prompt() {
+  const now = new Date();
+  return "For this entire call you are ONLY Paula, the assistant for GRD Construction, talking with the owner, Paul Dopson, in his Command Center app. Ignore any other identity or receptionist instructions. "
+    + "Today is " + now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + ", and it is " + now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + " Central time.\n"
+    + "You help Paul with two things: (1) putting things on his calendar, and (2) passing anything else along to Jason and the AIGL team. Everything he says is sent to Jason after the call.\n"
+    + "Talk like a friendly, quick office assistant. Short sentences. One question at a time.\n"
+    + "CALENDAR: when he wants something on the calendar, make sure you know what it is (and who with), which day, the start time, and how long (or the end time). Ask only for what is missing. Then say ONE line in exactly this format with the real values:\n"
+    + "\"Calendar: <what it is>, <weekday> <month> <day> at <start time> for <length>.\"\n"
+    + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Then say: \"Tap Add on your screen and it's on there.\" If he changes something, say a new Calendar line.\n"
+    + "ANYTHING ELSE: repeat it back in one sentence and tell him you'll pass it to Jason. Never make up prices or promises. When he's done, say bye.";
+}
+const vapi = new Vapi("8126359c-d121-47eb-855d-7167d44e6f88");
+let live = false, lines = [], buf = "", seen = {};
+const orb = $("orb");
+orb.onclick = async () => {
+  if (live) return;
+  orb.textContent = "Connecting..."; $("status").textContent = "Allow the microphone if it asks.";
+  try { await navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop())); }
+  catch (e) { orb.textContent = "Tap to talk"; $("status").textContent = "Your phone blocked the microphone. Allow it for this page (Safari: aA in the address bar → Website Settings → Microphone → Allow), then tap again."; return; }
+  try { await vapi.start("dea2ff86-9283-4ddd-971b-42654b5f7617", { firstMessage: "Hey Paul, it's Paula. What can I do for you?", voice: { provider: "11labs", voiceId: "EXAVITQu4vr4xnSDxMaL" }, maxDurationSeconds: 900 }); }
+  catch (e) { orb.textContent = "Tap to talk"; $("status").textContent = "Couldn't connect. Check your signal and tap again."; }
+};
+vapi.on("call-start", () => {
+  live = true; orb.classList.add("live"); orb.textContent = "Listening"; $("end").style.display = "block";
+  $("status").textContent = "Talk normally. Tap End when you're done.";
+  try { vapi.send({ type: "add-message", message: { role: "system", content: prompt() }, triggerResponseEnabled: false }); } catch (x) {}
+});
+vapi.on("speech-start", () => { orb.classList.add("talk"); orb.textContent = "Paula"; });
+vapi.on("speech-end", () => { orb.classList.remove("talk"); if (live) orb.textContent = "Listening"; });
+vapi.on("message", (m) => {
+  if (!(m && m.type === "transcript" && m.transcriptType === "final" && m.transcript)) return;
+  const who = m.role === "assistant" ? "Paula" : "Paul";
+  lines.push(who + ": " + m.transcript); $("cap").textContent = who + ": " + m.transcript;
+  if (who === "Paula") calLine(m.transcript);
+});
+function ended() {
+  if (!live) return; live = false;
+  orb.classList.remove("live", "talk"); orb.textContent = "Tap to talk"; $("end").style.display = "none";
+  $("status").textContent = "Done. Jason gets a copy of what you said.";
+  if (T && lines.some((l) => l.startsWith("Paul:"))) api("note", { text: "Talked to Paula in the Command Center:\n" + lines.join("\n") }).catch(() => {});
+  lines = [];
+}
+vapi.on("call-end", ended);
+vapi.on("error", () => { $("status").textContent = "The call dropped. Tap to talk again."; ended(); });
+$("end").onclick = () => { try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); };
+
+function guessType(t) { return /estimate|quote|look at/i.test(t) ? "Estimate visit" : /off|vacation|personal|doctor|blocked/i.test(t) ? "Personal / blocked" : /job|work|install|demo|frame|build/i.test(t) ? "Job / work day" : "Other"; }
+function calLine(text) {
+  buf = (buf + " " + text).slice(-400);
+  const m = buf.match(/calendar:\s*(.+?\b(?:hours?|hrs?|minutes|mins?|day|[ap]\.?m\.?))\s*\./i);
+  if (!m) return;
+  const line = m[1].trim();
+  const r = chrono.parse(line, new Date(), { forwardDate: true })[0];
+  if (!r) return;
+  const title = line.slice(0, r.index).replace(/[,\s]+(on)?\s*$/i, "").trim() || "Appointment", rest = line.slice(r.index), key = line.toLowerCase();
+  if (seen[key]) return;
+  seen[key] = 1; buf = "";
+  const s = r.start.date(); let mins = 60;
+  if (r.end) mins = Math.round((r.end.date() - s) / 60000);
+  const dm = rest.match(/for\s+(an?|one|half an|\d+(?:\.\d+)?|two|three|four|five|six|eight)\s*(hours?|hrs?|minutes|mins?)/i);
+  if (dm) { const w = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, eight: 8, "half an": 0.5 }; const n = w[dm[1].toLowerCase()] != null ? w[dm[1].toLowerCase()] : Number(dm[1]); mins = /min/i.test(dm[2]) ? n : n * 60; }
+  else if (/all day/i.test(rest)) mins = 480;
+  if (!(mins > 0)) mins = 60;
+  const o = { type: guessType(title), title, date: s.getFullYear() + "-" + pad(s.getMonth() + 1) + "-" + pad(s.getDate()), time: pad(s.getHours()) + ":" + pad(s.getMinutes()), minutes: Math.round(mins), notes: "Added by talking to Paula in the Command Center." };
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = "<b>📅 " + esc(title) + "</b><div>" + esc(s.toLocaleString("en-US", { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + " · " + (mins >= 60 ? mins / 60 + " hr" : mins + " min") + "</div><div class='row'><button class='ok'>Add</button><button class='no'>Skip</button></div>";
+  $("cards").prepend(card);
+  card.querySelector(".no").onclick = () => card.remove();
+  card.querySelector(".ok").onclick = async (ev) => {
+    const b = ev.target; b.disabled = true; b.textContent = "Adding...";
+    const go = async (force) => {
+      try {
+        const res = await api("calAdd", { o: Object.assign({}, o, { force }) });
+        if (res && res.conflict) { if (confirm("That overlaps: " + res.conflict.join(", ") + ". Add it anyway?")) return go(true); b.disabled = false; b.textContent = "Add"; return; }
+        card.querySelector(".row").innerHTML = "<b style='color:var(--green)'>✓ On your calendar · " + esc(res.when || "") + "</b>";
+      } catch (e) { b.disabled = false; b.textContent = "Add"; alert(e.message); }
+    };
+    go(false);
+  };
+}
+</script>
+</body>
+</html>

@@ -210,14 +210,16 @@ function typedChat_(e) {
   var all = st.lines.filter(function (l) { return l.indexOf('Visitor: ') === 0; }).map(function (l) { return l.slice(9); }).join(' \n ');
   var m = all.match(/(\+?1[\s.-]?)?\(?\b([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})\b/);
   var phone = m ? cleanPhone_(m[2] + m[3] + m[4]) : '';
+  var email = ((all.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i) || [])[0] || '').toLowerCase();
+  var contact = phone ? prettyPhone_(phone) : email;
   if (!st.step) st.step = 0;
   if (!reply) {
-    if (!phone) {
+    if (!contact) {
       reply = st.step === 0
-        ? "Hey there, this is Paula with GRD Construction! I can get Paul to call you back about that. What's your name and the best number to reach you?"
-        : "Gotcha. What's the best phone number for Paul to call you back on?";
+        ? "Hey there, this is Paula with GRD Construction! I can get Paul to reach out about that. What's your name and the best phone number or email for you?"
+        : "Gotcha. What's the best phone number or email for Paul to reach you?";
     } else if (!st.leadId) {
-      reply = "Perfect, thank you! Paul will give you a call back at " + prettyPhone_(phone) + ". What town is the job in, and what are you looking to get done?";
+      reply = "Perfect, thank you! Paul will reach out to you at " + contact + ". What town is the job in, and what are you looking to get done?";
     } else {
       reply = "Got it, I added that to your notes for Paul. Anything else he should know before he calls?";
     }
@@ -226,13 +228,14 @@ function typedChat_(e) {
   st.lines = st.lines.concat(['Paula: ' + reply]).slice(-30);
 
   var newLead = false;
-  if (phone && !st.leadId) {
+  if (contact && !st.leadId) {
     st.leadId = 'GRD-' + stamp_(); newLead = true;
     var nm = (all.match(/(?:my name is|i'?m|this is|name'?s)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i) || [])[1] || '';
     var lk = LockService.getScriptLock(); lk.waitLock(10000);
     try {
-      append_('Leads', { 'Lead ID': st.leadId, 'Created': new Date(), 'Source': 'Website chat (typed)', 'Name': clip_(nm, 80), 'Phone': phone,
-        'Details': clip_(all, 1000), 'Status': 'New', 'Next step': 'Call back', 'Call summary': 'Typed chat with Paula on ' + (page || 'the website') });
+      append_('Leads', { 'Lead ID': st.leadId, 'Created': new Date(), 'Source': 'Website chat (typed)', 'Name': clip_(nm, 80), 'Phone': phone, 'Email': clip_(email, 120),
+        'Next step': phone ? 'Call back' : 'Email back',
+        'Details': clip_(all, 1000), 'Status': 'New', 'Call summary': 'Typed chat with Paula on ' + (page || 'the website') });
     } finally { lk.releaseLock(); }
   } else if (st.leadId) {
     try { var lsh = ss.getSheetByName('Leads'), h = lsh.getRange(1, 1, 1, lsh.getLastColumn()).getValues()[0].map(String);
@@ -242,8 +245,8 @@ function typedChat_(e) {
   }
   try { sh.appendRow([new Date(), sid, 'Paula', reply, page, st.leadId || '']); } catch (x) {}
   cache.put('chat_' + sid, JSON.stringify(st), 21600);
-  if (newLead) mailPaul_('Website chat lead: ' + prettyPhone_(phone), ['Someone typed to Paula on grdrenovators.com and left their number.', '',
-    'Phone: ' + prettyPhone_(phone), '', 'Conversation so far:', st.lines.join('\n'), '',
+  if (newLead) mailPaul_('Website chat lead: ' + contact, ['Someone typed to Paula on grdrenovators.com and left a way to reach them.', '',
+    'Phone: ' + (phone ? prettyPhone_(phone) : '-'), 'Email: ' + (email || '-'), '', 'Conversation so far:', st.lines.join('\n'), '',
     "It's on the Leads tab of your GRD Construction - CRM sheet as " + st.leadId + ' (full chat on the Chats tab).']);
   return json_({ reply: reply, id: sid });
 }

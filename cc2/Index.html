@@ -37,6 +37,7 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
 .calcard .row{display:flex;gap:8px;margin-top:10px}.calcard .row button{flex:1;padding:12px;border-radius:10px;border:0;font-weight:800;font-size:16px;cursor:pointer}
 .ok{background:var(--green);color:#fff}.no{background:#eee}
 .art h1{font-size:24px}.art h2{font-family:Inter,Arial;font-size:20px;letter-spacing:0}.art p,.art li{font-size:17px;line-height:1.5}
+.day{border-bottom:1px solid var(--line);padding:10px 0}.day .dh{font-weight:800;margin-bottom:4px}.ev{font-size:16px;padding:3px 0}.ev span{display:block;color:var(--muted);font-size:14px}.ev.none{color:#9aa0a6}
 .thumbs2{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.thumbs2 img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
 </style>
 </head>
@@ -52,7 +53,7 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
   <section id="v-home">
     <div class="tiles">
       <button class="tile" data-go="photos"><span class="ic">📷</span><div>Add job photos<small>Before, during and after, every job</small></div></button>
-      <button class="tile" data-go="paula"><span class="ic">🎙️</span><div>Talk to Paula<small>Add to your calendar or tell us anything</small></div></button>
+      <a class="tile paula-link" href="#" target="_top" style="text-decoration:none"><span class="ic">🎙️</span><div>Talk to Paula<small>Add to your calendar or tell us anything</small></div></a>
       <button class="tile" data-go="cal"><span class="ic">📅</span><div>My calendar<small>What's coming up</small></div></button>
       <button class="tile" data-go="arts"><span class="ic">📰</span><div>Read articles<small>For your website</small></div><span class="badge hide" id="artcount"></span></button>
     </div>
@@ -74,20 +75,11 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
     <div class="box"><b>Recently sent</b><div class="list" id="ph-recent"></div></div>
   </section>
 
-  <section id="v-paula" class="hide">
-    <h2>Talk to Paula</h2>
-    <div class="box orbw">
-      <button class="orb2" id="pa-orb">Tap to talk</button>
-      <div class="cap" id="pa-status">Tell her what to put on your calendar, or anything you need from us.</div>
-      <div class="cap" id="pa-cap"></div>
-      <button class="bigbtn dark hide" id="pa-end">End</button>
-    </div>
-    <div id="pa-cards"></div>
-  </section>
+  
 
   <section id="v-cal" class="hide">
     <h2>My calendar</h2>
-    <button class="bigbtn" data-go="paula" style="margin-top:0">🎙️ Tell Paula to add something</button>
+    <a class="bigbtn paula-link" href="#" target="_top" style="margin-top:0;text-align:center;text-decoration:none">🎙️ Tell Paula to add something</a>
     <div class="box" style="margin-top:14px"><b>Coming up (next 2 weeks)</b><div class="list" id="cal-list"><div class="it"><span>Loading...</span></div></div></div>
     <div class="box">
       <b>Or type it in</b>
@@ -107,7 +99,8 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
   </section>
 
   <section id="v-art" class="hide">
-    <div class="box art" id="art-body"></div>
+    <p style="margin:0 0 8px;color:var(--muted)">✏️ Tap anywhere in the article to change the wording. Tap <b>Looks good</b> when you're done.</p>
+    <div class="box art" id="art-body" style="outline:none"></div>
     <button class="bigbtn" id="art-ok">👍 Looks good</button>
   </section>
 </main>

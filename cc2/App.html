@@ -51,7 +51,7 @@ function boot() {
     callOpen('redeemSetup', BOOTV.setup, devName()).then(function (r) {
       BOOTV.setup = '';
       if (r && r.error) { if (TOKEN) return load(); return notSetUp(); }
-      TOKEN = r.token; lsSet('grdDev', TOKEN); APPURL = r.appUrl || ''; homeGuide();
+      TOKEN = r.token; lsSet('grdDev', TOKEN); wirePaula(); APPURL = r.appUrl || ''; homeGuide();
     }).catch(function () { overlay('<p>No signal? Open the setup link again.</p>'); });
     return;
   }
@@ -59,13 +59,14 @@ function boot() {
   load();
 }
 function load() {
+  wirePaula();
   if (!DATA) overlay('<div class="spin"></div>');
   return call('getData').then(function (x) { DATA = x; overlay(null); renderAll(); })
     .catch(function (e) { if (!authErr(e.message)) { if (DATA) toast('No signal? Could not refresh.'); else overlay('<p>Couldn\'t load. Check your signal.</p><button class="btn red" id="retry">Try again</button>'); } });
 }
 
 // ---------- navigation (Back works) ----------
-var VIEWS = ['home', 'photos', 'paula', 'cal', 'arts', 'art'];
+var VIEWS = ['home', 'photos', 'cal', 'arts', 'art'];
 function show(v, push) {
   if (VIEWS.indexOf(v) < 0) v = 'home';
   VIEW = v;
@@ -132,10 +133,22 @@ function uploadFiles(files) {
 
 // ---------- calendar ----------
 function loadCal() {
+  $('cal-list').innerHTML = '<div class="it"><span>Loading...</span></div>';
   call('pcUpcoming').then(function (evs) {
-    $('cal-list').innerHTML = evs.length ? evs.map(function (e) { return '<div class="it"><b>' + esc(e.title) + '</b><span>' + esc(e.when) + (e.where ? ' · ' + esc(e.where) : '') + '</span></div>'; }).join('')
-      : '<div class="it"><span>Nothing on the calendar for the next two weeks.</span></div>';
-  }).catch(function (e) { $('cal-list').innerHTML = '<div class="it"><span>Couldn\'t load the calendar. ' + esc(e.message) + '</span></div>'; });
+    var byDay = {};
+    evs.forEach(function (e) { var k = new Date(e.start).toDateString(); (byDay[k] = byDay[k] || []).push(e); });
+    var html = '', d = new Date(); d.setHours(0, 0, 0, 0);
+    for (var i = 0; i < 14; i++) {
+      var k = d.toDateString(), list = byDay[k] || [];
+      var label = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+      html += '<div class="day"><div class="dh">' + label + '</div>' + (list.length ? list.map(function (e) {
+        var t = e.allDay ? 'All day' : new Date(e.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' - ' + new Date(e.end).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        return '<div class="ev"><b>' + esc(t) + '</b> ' + esc(e.title) + (e.where ? '<span>' + esc(e.where) + '</span>' : '') + '</div>';
+      }).join('') : '<div class="ev none">Open</div>') + '</div>';
+      d.setDate(d.getDate() + 1);
+    }
+    $('cal-list').innerHTML = html;
+  }).catch(function (e) { $('cal-list').innerHTML = '<div class="it"><span>Couldn\'t load the calendar: ' + esc(e.message) + '</span></div>'; });
 }
 function guessType(t) { return /estimate|quote|look at/i.test(t) ? 'Estimate visit' : /off|vacation|personal|doctor|blocked/i.test(t) ? 'Personal / blocked' : /job|work|install|demo|frame|build/i.test(t) ? 'Job / work day' : 'Other'; }
 function addEvent(o, force) {
@@ -181,98 +194,34 @@ function md(s) {
 function openArt(i) {
   ART = articles()[i]; if (!ART) return;
   $('art-body').innerHTML = md(ART['Copy text'] || ('# ' + ART['Title'] + '\n\n' + (ART['Summary'] || '')));
-  $('art-ok').classList.toggle('hide', ART['Status'] !== 'Waiting on Paul');
+  $('art-body').setAttribute('contenteditable', 'true');
+  $('art-ok').textContent = '👍 Looks good';
   show('art');
 }
+function toMd(el) {
+  var out = [];
+  [].forEach.call(el.childNodes, function (n) {
+    if (n.nodeType === 3) { if (n.textContent.trim()) out.push(n.textContent.trim()); return; }
+    var tag = n.tagName, inner = function (x) { return x.innerHTML.replace(/<b>|<strong>/g, '**').replace(/<\/b>|<\/strong>/g, '**').replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim(); };
+    if (tag === 'H1') out.push('# ' + inner(n));
+    else if (tag === 'H2') out.push('## ' + inner(n));
+    else if (tag === 'H3') out.push('### ' + inner(n));
+    else if (tag === 'UL' || tag === 'OL') out.push([].map.call(n.querySelectorAll('li'), function (li) { return '- ' + inner(li); }).join('\n'));
+    else { var t = inner(n); if (t) out.push(t); }
+  });
+  return out.join('\n\n');
+}
 $('art-ok').addEventListener('click', function () {
-  if (!ART) return; var b = this; b.disabled = true;
-  call('decideApproval', { id: ART['ID'], decision: 'Approved', notes: '' }).then(function () { b.disabled = false; toast('👍 Thanks!'); load(); show('arts'); })
-    .catch(function (e) { b.disabled = false; toast(e.message, 4000); });
+  if (!ART) return; var b = this; b.disabled = true; b.textContent = 'Saving...';
+  var text = toMd($('art-body'));
+  call('saveArticle', ART['ID'], text).then(function () { b.disabled = false; toast('👍 Saved. Thanks!'); load(); show('arts'); })
+    .catch(function (e) { b.disabled = false; b.textContent = '👍 Looks good'; toast(e.message, 4000); });
 });
 
-// ---------- Paula (voice) ----------
-var vapi = null, chrono = null, paLive = false, paLines = [], paSeen = {};
-var PA_KEY = '8126359c-d121-47eb-855d-7167d44e6f88', PA_ASSISTANT = 'dea2ff86-9283-4ddd-971b-42654b5f7617';
-function paPrompt() {
-  var now = new Date();
-  return 'For this entire call you are ONLY Paula, the assistant for GRD Construction, talking with the owner, Paul Dopson, inside his Command Center app. Ignore any other identity or receptionist instructions. '
-    + 'Today is ' + now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ', and it is ' + now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' Central time.\n'
-    + 'You help Paul with two things: (1) putting things on his calendar, and (2) passing anything else along to Jason and the AIGL team (website changes, photos, questions, notes). Everything he says is sent to Jason after the call.\n'
-    + 'Talk like a friendly, quick office assistant. Short sentences. One question at a time.\n'
-    + 'CALENDAR: when he wants something on the calendar, make sure you know what it is, which day, the start time, and about how long. Ask only for what is missing. Then say ONE line in exactly this format, with the real values:\n'
-    + '"Calendar: <what it is>, <weekday> <month> <day> at <time> for <length>."\n'
-    + 'Example: "Calendar: Estimate for the Smith kitchen, Thursday December 4 at 2 PM for 1 hour." Then say: "Tap Add on your screen and it\'s on there." If he changes something, say a new Calendar line.\n'
-    + 'ANYTHING ELSE: repeat it back in one sentence and tell him you\'ll pass it to Jason.\n'
-    + 'Never make up prices or promises. When he is done, say bye.';
-}
-function loadLibs() {
-  if (vapi) return Promise.resolve();
-  return Promise.all([import('https://esm.sh/@vapi-ai/web@2.3.10'), import('https://esm.sh/chrono-node@2.7.7')]).then(function (m) {
-    var Vapi = m[0].default; chrono = m[1];
-    vapi = new Vapi(PA_KEY);
-    vapi.on('call-start', function () {
-      paLive = true; $('pa-orb').classList.add('live'); $('pa-orb').textContent = 'Listening'; $('pa-end').classList.remove('hide');
-      $('pa-status').textContent = 'Talk normally. Tap End when you\'re done.';
-      try { vapi.send({ type: 'add-message', message: { role: 'system', content: paPrompt() }, triggerResponseEnabled: false }); } catch (e) {}
-    });
-    vapi.on('speech-start', function () { $('pa-orb').classList.add('talk'); $('pa-orb').textContent = 'Paula'; });
-    vapi.on('speech-end', function () { $('pa-orb').classList.remove('talk'); if (paLive) $('pa-orb').textContent = 'Listening'; });
-    vapi.on('message', function (m) {
-      if (!(m && m.type === 'transcript' && m.transcriptType === 'final' && m.transcript)) return;
-      var who = m.role === 'assistant' ? 'Paula' : 'Paul';
-      paLines.push(who + ': ' + m.transcript); $('pa-cap').textContent = who + ': ' + m.transcript;
-      if (who === 'Paula') paCalendar(m.transcript);
-    });
-    vapi.on('call-end', paEnded);
-    vapi.on('error', function () { $('pa-status').textContent = 'The call dropped. Tap to talk again.'; paEnded(); });
-  });
-}
-var PA_BUF = '';
-function paCalendar(text) {
-  PA_BUF = (PA_BUF + ' ' + text).slice(-400);
-  var m = PA_BUF.match(/calendar:\s*([^,]+),\s*(.+?\bat\b.+?)(?:\.|$)/i);
-  if (!m) return;
-  var title = m[1].trim(), rest = m[2].trim(), key = (title + rest).toLowerCase();
-  if (paSeen[key]) return; paSeen[key] = 1; PA_BUF = '';
-  var r = chrono.parse(rest, new Date(), { forwardDate: true })[0];
-  if (!r) return;
-  var s = r.start.date(), mins = 60, dm = rest.match(/for\s+(an?|one|half an|\d+(?:\.\d+)?|two|three|four)\s*(hour|hours|hr|hrs|minutes|mins?)/i);
-  if (dm) {
-    var words = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, 'half an': 0.5 }, n = words[dm[1].toLowerCase()] != null ? words[dm[1].toLowerCase()] : Number(dm[1]);
-    mins = /min/i.test(dm[2]) ? n : n * 60;
-  } else if (/all day/i.test(rest)) mins = 480;
-  var o = { title: title, date: s.getFullYear() + '-' + pad(s.getMonth() + 1) + '-' + pad(s.getDate()), time: pad(s.getHours()) + ':' + pad(s.getMinutes()), minutes: Math.round(mins), notes: 'Added by talking to Paula in the Command Center.' };
-  var id = 'cc' + Date.now();
-  $('pa-cards').insertAdjacentHTML('afterbegin', '<div class="calcard" id="' + id + '"><b>📅 ' + esc(title) + '</b><div>' + esc(s.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ' · ' + (mins >= 60 ? (mins / 60) + ' hr' : mins + ' min') + '</div><div class="row"><button class="ok">Add</button><button class="no">Skip</button></div></div>');
-  var card = $(id);
-  card.querySelector('.no').onclick = function () { card.remove(); };
-  card.querySelector('.ok').onclick = function () {
-    var b = this; b.disabled = true; b.textContent = 'Adding...';
-    var go = function (force) {
-      addEvent(o, force).then(function (res) {
-        if (res && res.conflict) { if (confirmBox('That overlaps: ' + res.conflict.join(', ') + '. Add it anyway?')) return go(true); b.disabled = false; b.textContent = 'Add'; return; }
-        card.querySelector('.row').innerHTML = '<b style="color:var(--green)">✓ On your calendar</b>';
-      }).catch(function (e) { b.disabled = false; b.textContent = 'Add'; toast(e.message, 4000); });
-    };
-    go(false);
-  };
-}
-function paEnded() {
-  if (!paLive && !$('pa-orb').classList.contains('live')) return;
-  paLive = false; $('pa-orb').classList.remove('live', 'talk'); $('pa-orb').textContent = 'Tap to talk'; $('pa-end').classList.add('hide');
-  $('pa-status').textContent = 'Done. Jason gets a copy of what you said.';
-  var said = paLines.filter(function (l) { return l.indexOf('Paul:') === 0; }).length;
-  if (said) call('saveRequest', { transcript: 'Talked to Paula in the Command Center:\n' + paLines.join('\n') }).catch(function () {});
-  paLines = [];
-}
-$('pa-orb').addEventListener('click', function () {
-  if (paLive) return;
-  var o = this; o.textContent = 'Connecting...'; $('pa-status').textContent = 'Allow the microphone if it asks.';
-  loadLibs().then(function () {
-    return vapi.start(PA_ASSISTANT, { firstMessage: 'Hey Paul, it\'s Paula. What can I do for you?', voice: { provider: '11labs', voiceId: 'EXAVITQu4vr4xnSDxMaL' }, maxDurationSeconds: 900 });
-  }).catch(function () { o.textContent = 'Tap to talk'; $('pa-status').textContent = 'Couldn\'t start. Make sure the microphone is allowed, then tap again.'; });
-});
-$('pa-end').addEventListener('click', function () { try { vapi.stop(); } catch (e) {} setTimeout(paEnded, 600); });
+// ---------- Paula: opens in its own full page so the phone lets her use the microphone ----------
+var PAULA_PAGE = 'https://app.aigl.dev/grd-paula/';
+function paulaLink() { return PAULA_PAGE + '#t=' + encodeURIComponent(TOKEN); }
+function wirePaula() { [].forEach.call(document.querySelectorAll('.paula-link'), function (a) { a.href = paulaLink(); }); }
 
 // ---------- clicks ----------
 document.addEventListener('click', function (e) {

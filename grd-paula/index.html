@@ -65,8 +65,8 @@ function prompt() {
     + "Talk like a friendly, quick office assistant. Short sentences. One question at a time.\n"
     + "CALENDAR: when he wants something on the calendar, make sure you know what it is (and who with), which day, the start time, and how long (or the end time). Ask only for what is missing. Then say ONE line in exactly this format with the real values:\n"
     + "\"Calendar: <what it is>, <weekday> <month> <day> at <start time> for <length>.\"\n"
-    + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Saying that line puts it on his calendar automatically, so then just say: \"Done, it's on your calendar.\" Never tell him to tap anything. If he changes something, say a new Calendar line and the old one is replaced.\n"
-    + "ANYTHING ELSE: repeat it back in one sentence and tell him you'll pass it to Jason. Never make up prices or promises. When he's done, say bye.";
+    + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Saying that line makes the app try to add it. After saying it, STOP and wait: the app will tell you right away whether it was added or whether it overlaps something. Never say it is on the calendar until the app tells you it was added. If the app says it overlaps, tell Paul what it overlaps and ask if he wants it added anyway; if he says yes, say the same Calendar line again with the word \"anyway\" at the end. Never tell him to tap anything. If he changes something, say a new Calendar line and the old one is replaced.\n"
+    + "ANYTHING ELSE: repeat it back in one sentence and tell him you'll pass it to Jason. Never make up prices or promises. When he says he's done, say a short goodbye that ends with the word \"Bye.\" and nothing after it.";
 }
 const vapi = new Vapi("8126359c-d121-47eb-855d-7167d44e6f88");
 let live = false, lines = [], buf = "", seen = {}, lastAdded = null, lastCard = null;
@@ -90,7 +90,7 @@ vapi.on("message", (m) => {
   if (!(m && m.type === "transcript" && m.transcriptType === "final" && m.transcript)) return;
   const who = m.role === "assistant" ? "Paula" : "Paul";
   lines.push(who + ": " + m.transcript); 
-  if (who === "Paula") calLine(m.transcript);
+  if (who === "Paula") { calLine(m.transcript); if (/\bbye\b[.!]?\s*(paul[.!]?)?\s*$/i.test(m.transcript)) setTimeout(() => { try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); }, 1500); }
 });
 function ended() {
   if (!live) return; live = false; lastAdded = null; lastCard = null;
@@ -103,15 +103,17 @@ vapi.on("call-end", ended);
 vapi.on("error", () => { $("status").textContent = "The call dropped. Tap to talk again."; ended(); });
 $("end").onclick = () => { try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); };
 
+function tell(text) { try { vapi.send({ type: "add-message", message: { role: "system", content: text }, triggerResponseEnabled: true }); } catch (x) {} }
 function guessType(t) { return /estimate|quote|look at/i.test(t) ? "Estimate visit" : /off|vacation|personal|doctor|blocked/i.test(t) ? "Personal / blocked" : /job|work|install|demo|frame|build/i.test(t) ? "Job / work day" : "Other"; }
 function calLine(text) {
   buf = (buf + " " + text).slice(-400);
-  const m = buf.match(/calendar[:.,]?\s*(.+?\b(?:hours?|hrs?|minutes|mins?|day|[ap]\.?m\.?))\s*\./i);
+  const m = buf.match(/calendar[:.,]?\s*(.+?\b(?:hours?|hrs?|minutes|mins?|day|[ap]\.?m\.?))(\s*,?\s*anyway)?\s*\./i);
   if (!m) return;
+  const anyway = !!m[2];
   const line = m[1].trim();
   const r = chrono.parse(line, new Date(), { forwardDate: true })[0];
   if (!r) return;
-  const title = line.slice(0, r.index).replace(/[,\s]+(on)?\s*$/i, "").trim() || "Appointment", rest = line.slice(r.index), key = line.toLowerCase();
+  const title = line.slice(0, r.index).replace(/[,:;\s]+(on)?\s*$/i, "").trim() || "Appointment", rest = line.slice(r.index), key = line.toLowerCase() + (anyway ? "|anyway" : "");
   if (seen[key]) return;
   seen[key] = 1; buf = "";
   const s = r.start.date(); let mins = 60;
@@ -130,6 +132,7 @@ function calLine(text) {
       if (lastAdded) { try { await api("calRemove", { id: lastAdded }); } catch (x) {} if (lastCard) lastCard.remove(); lastAdded = null; }
       const res = await api("calAdd", { o: Object.assign({}, o, { force }) });
       if (res && res.conflict) {
+        tell("APP RESULT: Not added yet. It overlaps: " + res.conflict.join(", ") + ". Tell Paul that and ask if he wants it added anyway.");
         card.querySelector(".row").innerHTML = "<button class='ok'>Add anyway</button><button class='no'>Skip</button>";
         card.insertAdjacentHTML("beforeend", "<div style='color:#B86E00;margin-top:6px'>Overlaps: " + esc(res.conflict.join(", ")) + "</div>");
         card.querySelector(".ok").onclick = () => { card.querySelector(".row").innerHTML = "<b>Adding...</b>"; add(true); };
@@ -137,11 +140,12 @@ function calLine(text) {
         return;
       }
       lastAdded = res.id || null; lastCard = card;
+      tell("APP RESULT: Added to Paul's calendar for " + (res.when || "that time") + ". Tell him it's on his calendar.");
       card.querySelector(".row").innerHTML = "<b style='color:var(--green)'>✓ On your calendar</b>" + (res.id ? "<button class='no' style='flex:0 0 auto;padding:8px 14px'>Undo</button>" : "");
       const u = card.querySelector(".no"); if (u) u.onclick = async () => { try { await api("calRemove", { id: res.id }); card.remove(); lastAdded = null; } catch (e) { alert(e.message); } };
-    } catch (e) { card.querySelector(".row").innerHTML = "<b style='color:#D21F26'>Couldn't add: " + esc(e.message) + "</b>"; }
+    } catch (e) { card.querySelector(".row").innerHTML = "<b style='color:#D21F26'>Couldn't add: " + esc(e.message) + "</b>"; tell("APP RESULT: It could not be added (" + e.message + "). Tell Paul it didn't go through and you'll pass it to Jason."); }
   };
-  add(false);
+  add(anyway);
 }
 </script>
 </body>

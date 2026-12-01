@@ -48,7 +48,7 @@ const h = new URLSearchParams(location.hash.slice(1));
 let T = h.get("t") || ""; try { if (T) localStorage.setItem("grdPaulaT", T); else T = localStorage.getItem("grdPaulaT") || ""; } catch (x) {}
 if (location.hash) history.replaceState(null, "", location.pathname);
 const $ = (id) => document.getElementById(id);
-$("back").href = T ? EXEC + "?d=" + T : EXEC;
+$("back").href = "/grd/" + (T ? "?d=" + T : "");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const pad = (n) => (n < 10 ? "0" : "") + n;
 async function api(action, extra) {

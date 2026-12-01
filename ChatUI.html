@@ -1,0 +1,59 @@
+<script>
+/* GRD Owner App - Messages: Paul + Jason's Google Chat space ("GRD Leads & Updates") inside the app.
+   Built by Skin, the AIGL app agent. Polls every 25 s while open, every 2 min otherwise (for the badge). */
+var CHAT = { msgs: [], mode: '', error: '', busy: false, seen: lsGet('grdChatSeen') || '' };
+function chatUnread() { return CHAT.msgs.filter(function (m) { return !m.mine && String(m.time) > CHAT.seen; }).length; }
+function chatBadge() { var n = VIEW === 'msgs' ? 0 : chatUnread(); $('chat-dot').textContent = n > 9 ? '9+' : n; $('chat-dot').classList.toggle('hide', !n); }
+function chatLoad() {
+  if (CHAT.busy || !DATA) return Promise.resolve();
+  CHAT.busy = true;
+  return call('chatList').then(function (r) {
+    CHAT.busy = false;
+    if (!r || r.error && !r.messages) return;
+    var atEnd = (window.innerHeight + window.scrollY) >= document.body.scrollHeight - 80, before = CHAT.msgs.length;
+    CHAT.msgs = r.messages || []; CHAT.mode = r.mode; CHAT.error = r.error || '';
+    if (VIEW === 'msgs') { chatSeenNow(); drawChat(); if (atEnd || CHAT.msgs.length !== before) chatBottom(); }
+    chatBadge();
+  }).catch(function () { CHAT.busy = false; });
+}
+function chatSeenNow() { var last = CHAT.msgs.length ? String(CHAT.msgs[CHAT.msgs.length - 1].time) : ''; if (last > CHAT.seen) { CHAT.seen = last; lsSet('grdChatSeen', last); } }
+function chatBottom() { setTimeout(function () { window.scrollTo(0, document.body.scrollHeight); }, 30); }
+function chatTime(t) { var x = d(t); if (!x) return ''; var today = dayStart(); return x >= today ? x.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : x.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+function linkify(s) { return esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>'); }
+function drawChat() {
+  $('chat-mode').innerHTML = CHAT.mode === 'chat' ? 'GRD Leads &amp; Updates · Google Chat' : CHAT.mode === 'sheet' ? 'Message thread (Google Chat not connected yet)' : (CHAT.error ? '<span style="color:var(--red)">' + esc(CHAT.error) + '</span>' : '');
+  var last = '';
+  $('chat-list').innerHTML = CHAT.msgs.length ? CHAT.msgs.map(function (m) {
+    var day = d(m.time) ? d(m.time).toDateString() : '', sep = day !== last ? '<div class="cday">' + (d(m.time) >= dayStart() ? 'Today' : esc(fmtD(m.time))) + '</div>' : '';
+    last = day;
+    if (m.card) {
+      var c = m.card;
+      return sep + '<div class="cmsg alert"><div class="ccard"><div class="cch"><b>' + esc(c.title) + '</b>' + (c.subtitle ? '<span>' + esc(c.subtitle) + '</span>' : '') + '</div>'
+        + c.rows.map(function (r) { return '<div class="ccr">' + (r[0] ? '<small>' + esc(r[0]) + '</small>' : '') + '<div>' + linkify(r[1]) + '</div></div>'; }).join('')
+        + (c.buttons && c.buttons.length ? c.buttons : (c.button ? [c.button] : [])).map(function (b) { return '<a class="btn ghost" href="' + esc(b.url) + '" target="_blank" rel="noopener">' + esc(b.text) + (deepFromHref(b.url) ? '' : ' ↗') + '</a>'; }).join('')
+        + '</div><div class="cmeta">' + esc(m.from) + ' · ' + chatTime(m.time) + '</div></div>';
+    }
+    return sep + '<div class="cmsg ' + (m.mine ? 'me' : 'them') + '"><div class="cb">' + linkify(m.text) + '</div><div class="cmeta">' + (m.mine ? '' : esc(m.from) + ' · ') + chatTime(m.time) + '</div></div>';
+  }).join('') : '<div class="card" style="color:var(--muted)">No messages yet. Say hi to Jason below.</div>';
+}
+function openChat() { go('msgs'); drawChat(); chatSeenNow(); chatBadge(); chatBottom(); chatLoad(); }
+function chatSend() {
+  var t = $('chat-text').value.trim(); if (!t) return;
+  var b = $('chat-send'); b.disabled = true;
+  CHAT.msgs.push({ id: 'pending', time: new Date().toISOString(), text: t, mine: true, from: 'You', kind: 'message' }); drawChat(); chatBottom();
+  $('chat-text').value = '';
+  call('chatSend', t).then(function (r) {
+    if (r && r.error) { toast(r.error, 3500); $('chat-text').value = t; CHAT.msgs = CHAT.msgs.filter(function (m) { return m.id !== 'pending'; }); drawChat(); return; }
+    CHAT.msgs = r.messages || CHAT.msgs; CHAT.mode = r.mode || CHAT.mode; chatSeenNow(); drawChat(); chatBottom();
+  }).catch(function () { toast('Not sent. Check your signal.', 3000); $('chat-text').value = t; }).then(function () { b.disabled = false; });
+}
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('#chat-list a[href]');
+  if (a) { var dl = deepFromHref(a.getAttribute('href')); if (dl) { e.preventDefault(); e.stopPropagation(); return deepLink(dl.view, dl.id); } }
+  if (e.target.closest('#chat-open')) return openChat();
+  if (e.target.closest('#chat-send')) return chatSend();
+});
+setInterval(function () { if (!document.hidden && VIEW === 'msgs') chatLoad(); }, 25000);
+setInterval(function () { if (!document.hidden && VIEW !== 'msgs') chatLoad(); }, 120000);
+setTimeout(chatLoad, 2500);
+</script>

@@ -1,0 +1,785 @@
+<script>
+/* GRD Owner App - client. Talks to Code.gs through google.script.run.
+   In the static preview there is no google.script.run, so window.MOCK answers instead. */
+var DATA = null, FILTER = 'Open', VIEW = 'today', SUB = 'pipe';
+var LIVE = (typeof google !== 'undefined' && google.script && google.script.run);
+var PREVIEW = !LIVE;
+function $(id) { return document.getElementById(id); }
+function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+// Sign-in: device token (from the one-time setup link, a PIN, or the home-screen link ?d=). See Auth.gs.
+var BOOTV = window.BOOT || {}, APPURL = '';
+var TOKEN = lsGet('grdDev') || '';
+if (BOOTV.d && BOOTV.d !== TOKEN) { TOKEN = BOOTV.d; lsSet('grdDev', TOKEN); }
+function cred() { return TOKEN ? 'D:' + TOKEN : ''; }
+function saveToken(t) { TOKEN = t; lsSet('grdDev', t); }
+function devName() { var u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android phone' : 'Computer'; }
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function num(v) { return (v === '' || v == null || isNaN(Number(v))) ? null : Number(v); }
+function fmt(v) { var n = num(v); return n == null ? '-' : n.toLocaleString('en-US'); }
+function money(n) { n = Number(n) || 0; return n ? '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : '-'; }
+function d(s) { return s ? new Date(s) : null; }
+function fmtDT(s) { var x = d(s); return x ? x.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+function fmtD(s) { var x = d(s); return x ? x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : ''; }
+function dayStart(off) { var t = new Date(); t.setHours(0, 0, 0, 0); if (off) t.setDate(t.getDate() + off); return t; }
+function weekStart() { var t = dayStart(); t.setDate(t.getDate() - (t.getDay() + 6) % 7); return t; }
+function monthStart() { var t = new Date(); return new Date(t.getFullYear(), t.getMonth(), 1); }
+function toast(m, ms) { var t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, ms || 2200); }
+function kpi(v, l, cls, delta) { return '<div class="kpi ' + (cls || '') + '"><div class="v">' + v + '</div><div class="l">' + l + '</div>' + (delta || '') + '</div>'; }
+function count(arr, key) { var m = {}; arr.forEach(function (r) { m[r[key]] = (m[r[key]] || 0) + 1; }); return m; }
+function bars(map, order) { var max = Math.max.apply(null, order.map(function (k) { return map[k] || 0; }).concat([1])); return order.map(function (k) { var n = map[k] || 0; return '<div class="bar"><span>' + esc(k) + '</span><i style="width:' + (n / max * 100) + '%"></i><b>' + n + '</b></div>'; }).join(''); }
+function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+/** Server call with this phone's device token: returns a Promise. */
+function call(fn) {
+  var args = [].slice.call(arguments, 1);
+  return new Promise(function (res, rej) {
+    if (LIVE) {
+      var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej);
+      r[fn].apply(r, [cred()].concat(args));
+    } else {
+      window.MOCK[fn].apply(null, args).then(res, rej);
+    }
+  });
+}
+/** The only two calls made WITHOUT a token: redeeming a setup link and the PIN screen. */
+function callOpen(fn) {
+  var args = [].slice.call(arguments, 1);
+  return new Promise(function (res, rej) {
+    if (LIVE) { var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej); r[fn].apply(r, args); }
+    else window.MOCK[fn].apply(null, args).then(res, rej);
+  });
+}
+
+// ---------- overlay: loading / sign-in / errors ----------
+function overlay(html) { if (html == null) { $('overlay').classList.add('hide'); return; } $('ov-body').innerHTML = html; $('overlay').classList.remove('hide'); }
+function pinScreen(msg) {
+  overlay('<p>' + esc(msg || 'Enter your 6-digit PIN.') + '</p>'
+    + '<input class="input" id="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6">'
+    + '<button class="btn red" id="pin-go">Open</button>'
+    + '<p style="font-size:14px;margin-top:18px">No PIN? Ask Jason for a setup link. It sets up this phone with one tap.</p>');
+  setTimeout(function () { $('pin') && $('pin').focus(); }, 50);
+}
+function notSetUp(msg) {
+  overlay('<p><b>This phone isn\'t set up yet.</b></p><p>' + esc(msg || 'Ask Jason for a setup link and open it on this phone. That\'s it, no passwords.') + '</p>');
+}
+function handleAuthError(msg) {
+  var kind = String(msg).split(':')[0], text = String(msg).replace(/^[A-Z]+:\s*/, '');
+  if (kind === 'DEVICE') {
+    if (TOKEN) { TOKEN = ''; lsSet('grdDev', ''); }      // token removed or expired
+    if (/PIN/.test(text)) pinScreen(); else notSetUp();
+    return true;
+  }
+  if (kind === 'DOMAIN') { overlay('<p>' + esc(text) + '</p>'); return true; }
+  return false;
+}
+function homeLink() { return APPURL && TOKEN ? APPURL + '?d=' + TOKEN : ''; }
+/** One-screen guide after setup: open the personal app link, then Add to Home Screen (so the icon carries the token). */
+function homeGuide(name) {
+  var link = homeLink(), ios = /iPhone|iPad/.test(navigator.userAgent);
+  overlay('<p style="font-size:22px;color:#fff"><b>✓ This phone is set up</b></p><p>' + esc(name || '') + '</p>'
+    + '<div class="hg"><b>Put GRD on your home screen</b><ol>'
+    + (link ? '<li>Tap <b>Open my app link</b> below.</li>' : '')
+    + (ios ? '<li>Tap <b>Share</b> (square with the arrow), then <b>Add to Home Screen</b>, then <b>Add</b>.</li>' : '<li>Tap <b>⋮</b> (top right), then <b>Add to Home screen</b> (or <b>Install app</b>).</li>')
+    + '<li>From now on, open GRD from the icon. No sign-in.</li></ol></div>'
+    + (link ? '<a class="btn red" href="' + esc(link) + '" target="_top">Open my app link</a><div style="height:10px"></div>' : '')
+    + '<button class="btn ghost" id="guide-skip" style="background:transparent;color:#fff;border-color:#55575E">Skip for now, open the app</button>');
+}
+function boot() {
+  if (BOOTV.setup) {
+    overlay('<div class="spin"></div><p>Setting up this phone...</p>');
+    return callOpen('redeemSetup', BOOTV.setup, devName()).then(function (r) {
+      BOOTV.setup = '';
+      if (r && r.error) { if (TOKEN) return load(); return notSetUp(r.error); }
+      saveToken(r.token); APPURL = r.appUrl || ''; homeGuide(r.name);
+    }).catch(function () { overlay('<p>No signal? Couldn\'t set up this phone. Open the setup link again.</p>'); });
+  }
+  if (!TOKEN && BOOTV.mode !== 'domain') { overlay('<div class="spin"></div>'); }
+  load();
+}
+
+// ---------- load + render ----------
+function load(quiet) {
+  if (!quiet && !DATA) overlay('<div class="spin"></div>');
+  return call('getData').then(function (x) {
+    if (x && x.error) { if (!handleAuthError(x.error)) overlay('<p>' + esc(x.error) + '</p>'); return; }
+    DATA = x; overlay(null); render();
+    if (window.DEEP) { var dl = window.DEEP; window.DEEP = null; deepLink(dl.view, dl.id); }
+  }).catch(function (e) {
+    if (DATA) toast('No signal? Could not refresh.'); else overlay('<p>Could not load the app. Check your signal and tap below.</p><button class="btn red" id="retry">Try again</button>');
+  });
+}
+
+function render() {
+  var who = DATA.user && DATA.user.indexOf('@') > -1 ? DATA.user : 'Paul';
+  $('who').textContent = 'Hi ' + (who.indexOf('paul') === 0 || who.indexOf('Paul') === 0 ? 'Paul' : who) + ' · ' + new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  $('banner').innerHTML = DATA.sample ? '<div class="banner">Showing SAMPLE leads. Real leads show up once Paula and the website form are connected.</div>' : '';
+  renderToday(); renderPhotos(); renderRequests(); renderApprove(); renderAsks(); renderLeads(); renderReports(); renderMoney(); renderMoneyToday(); renderSettings();
+  $('updated').textContent = 'Updated ' + fmtDT(DATA.generated);
+}
+
+// ---------- DEEP LINKS (from Chat alert buttons: /exec?view=lead&id=L-0042) ----------
+function gone(msg) { toast(msg, 4000); }
+function flash(sel) {
+  setTimeout(function () {
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(function () { el.classList.remove('flash'); }, 2600);
+  }, 150);
+}
+function deepLink(view, id) {
+  if (!DATA || !view) return;
+  var cssId = String(id).replace(/["\\]/g, '');
+  if (view === 'lead') {
+    if (!(DATA.leads || []).some(function (r) { return r['Lead ID'] === id; })) { go('leads'); return gone('This lead was removed.'); }
+    FILTER = 'All'; go('leads'); renderLeads(); return flash('[data-lead="' + cssId + '"]');
+  }
+  if (view === 'appointment') {
+    go('today');
+    if (!(DATA.appointments || []).some(function (a) { return a.id === id; })) return gone('This estimate appointment was cancelled or moved.');
+    return flash('[data-appt="' + cssId + '"]');
+  }
+  if (view === 'approval') {
+    go('approve');
+    if (!(DATA.approvals || []).some(function (r) { return r['ID'] === id; })) return gone('This item was removed from Approvals.');
+    return openAp(id);
+  }
+  if (view === 'ask') {
+    if (!(DATA.asks || []).some(function (a) { return a['Ask ID'] === id; })) { go('today'); return gone('This ask was removed.'); }
+    return openAsk(id);
+  }
+  if (view === 'estimate' || view === 'invoice') {
+    var L = view === 'invoice' ? (DATA.money || {}).invoices : (DATA.money || {}).estimates, key = view === 'invoice' ? 'Invoice ID' : 'Estimate ID';
+    if (!(L || []).some(function (r) { return r[key] === id; })) { go('money'); return gone('This ' + view + ' was removed.'); }
+    return openDoc(view, id);
+  }
+  if (view === 'request') {
+    go('talk');
+    if (!(DATA.requests || []).some(function (r) { return r['Request ID'] === id; })) return gone('This request was removed.');
+    return flash('[data-req="' + cssId + '"]');
+  }
+}
+/** In-app handling of deep-link URLs (Chat buttons) and the preview's #deep:view:id links. */
+function deepFromHref(href) {
+  var m = String(href || '').match(/^#deep:(\w+):(.+)$/);
+  if (m) return { view: m[1], id: m[2] };
+  var v = String(href || '').match(/[?&]view=(\w+)/), i = String(href || '').match(/[?&]id=([^&#]+)/);
+  if (v && i && /script\.google\.com/.test(href)) return { view: v[1], id: decodeURIComponent(i[1]) };
+  return null;
+}
+
+// ---------- TODAY ----------
+function renderToday() {
+  var L = DATA.leads, C = DATA.calls, t0 = dayStart(), ws = weekStart();
+  $('today-date').textContent = fmtD(new Date());
+  var newToday = L.filter(function (r) { return d(r['Created']) >= t0; }).length;
+  var callsToday = C.filter(function (r) { return d(r['Call time']) >= t0; }).length;
+  var open = L.filter(function (r) { return r['Status'] === 'New' || r['Status'] === 'Contacted'; }).length;
+  var week = L.filter(function (r) { return d(r['Created']) >= ws; }).length;
+  $('kpi-today').innerHTML = kpi(newToday, 'New leads today', 'r') + kpi(callsToday, 'Paula calls today') + kpi(open, 'Leads to call back', 'r') + kpi(mny((DATA.money && DATA.money.summary || {}).wonAmount), 'Jobs won this month (' + ((DATA.money && DATA.money.summary || {}).wonCount || 0) + ')', 'g');
+  $('social').innerHTML = renderFacebook() + renderGoogle();
+  var openReq = (DATA.requests || []).filter(function (r) { return r['Status'] !== 'Done'; }).slice(0, 3);
+  $('today-requests').innerHTML = openReq.length ? openReq.map(reqCard).join('') : '<div class="card" style="color:var(--muted)">Nothing open. Tap <b>Talk to us</b> any time you need something.</div>';
+  renderAppts();
+  loadCal();
+}
+
+// ---------- PAUL'S CALENDAR (PaulCalendar.gs): add jobs/estimates/blocks; Paula won't double-book ----------
+var CAL = null;
+function loadCal() {
+  if (!LIVE) { $('cal-list').innerHTML = ''; return; }
+  call('pcUpcoming').then(function (list) { CAL = list || []; renderCal(); }).catch(function () { $('cal-list').innerHTML = '<div class="card" style="color:var(--muted)">Calendar didn\'t load. Pull down to refresh.</div>'; });
+}
+function renderCal() {
+  if (!CAL || !CAL.length) { $('cal-list').innerHTML = '<div class="card" style="color:var(--muted)">Nothing on the calendar for the next 2 weeks.</div>'; return; }
+  $('cal-list').innerHTML = CAL.slice(0, 12).map(function (e) {
+    return '<div class="card"><h3 style="margin:0 0 4px">' + esc(e.when) + '</h3><div><b>' + esc(e.title) + '</b></div>'
+      + (e.where ? '<div style="color:var(--muted)">' + esc(e.where) + '</div>' : '')
+      + (e.mine ? '<button class="btn" data-caldel="' + esc(e.id) + '" style="min-height:44px;font-size:15px;margin-top:8px;background:#e9eef4;color:#0F2A44">Remove</button>' : '') + '</div>';
+  }).join('');
+}
+function calForm(open) {
+  $('cal-form').classList.toggle('hide', !open); $('cal-add-btn').classList.toggle('hide', !!open);
+  if (open) { var t = new Date(); t.setDate(t.getDate() + 1); $('cal-date').value = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2); $('cal-name').focus(); }
+}
+function calSave(force) {
+  var o = { type: $('cal-type').value, title: $('cal-name').value, name: $('cal-type').value === 'Estimate visit' ? $('cal-name').value : '',
+    phone: $('cal-phone').value, place: $('cal-place').value, date: $('cal-date').value, time: $('cal-time').value,
+    minutes: $('cal-min').value, notes: $('cal-notes').value, force: !!force };
+  $('cal-save').disabled = true;
+  call('pcAdd', o).then(function (r) {
+    $('cal-save').disabled = false;
+    if (r && r.conflict) { if (confirmBox('That overlaps: ' + r.conflict.join(', ') + '. Add it anyway?')) calSave(true); return; }
+    toast('Added: ' + r.when); vibrate(40);
+    ['cal-name', 'cal-phone', 'cal-place', 'cal-notes'].forEach(function (id) { $(id).value = ''; });
+    calForm(false); loadCal();
+  }).catch(function (e) { $('cal-save').disabled = false; toast(String(e && e.message || e).replace(/^Error:\s*/, ''), 4000); });
+}
+function confirmBox(msg) { return window.confirm(msg); }
+document.addEventListener('click', function (ev) {
+  var t = ev.target;
+  if (t.id === 'cal-add-btn') return calForm(true);
+  if (t.id === 'cal-cancel') return calForm(false);
+  if (t.id === 'cal-save') return calSave(false);
+  var del = t.closest && t.closest('[data-caldel]');
+  if (del && window.confirm('Remove this from your calendar?')) {
+    call('pcRemove', del.dataset.caldel).then(function () { toast('Removed'); loadCal(); }).catch(function (e) { toast(String(e.message || e), 4000); });
+  }
+});
+
+// ---------- ESTIMATE APPOINTMENTS (site visits booked by Paula, from GRD Scheduling; read-only) ----------
+// Applied from scheduling/patches/owner-app-patch.md. Not the same as priced estimate documents (Money tab).
+function renderAppts() {
+  var A = DATA.appointments || [];
+  var need = A.filter(function (a) { return a.needsPaul; }).length;
+  $('appt-count').textContent = A.length ? (need ? need + ' need you' : A.length + ' coming up') : '';
+  if (!A.length) { $('today-appts').innerHTML = '<div class="card" style="color:var(--muted)">No estimate appointments booked yet. Paula books them here.</div>'; return; }
+  $('today-appts').innerHTML = A.map(function (a) {
+    var tag = a.needsPaul ? '<span class="tag warn">' + esc(a.status) + '</span>'
+      : a.auto ? '<span class="tag" style="background:#FEF3C7;color:#92400E">AUTO-BOOKED</span>'
+      : '<span class="tag" style="background:#DCFCE7;color:#166534">Confirmed</span>';
+    var tel = String(a.phone || '').replace(/[^\d+]/g, '');
+    return '<div class="card" data-appt="' + esc(a.id) + '"' + (a.needsPaul ? ' style="border-left:5px solid var(--red, #B91C1C)"' : '') + '>'
+      + '<h3 style="margin:0 0 4px;flex-wrap:wrap">' + esc(a.when) + ' ' + tag + '</h3>'
+      + '<div><b>' + esc(a.name) + '</b> · ' + esc(a.job) + '</div>'
+      + '<div style="color:var(--muted)">' + esc(a.where) + (a.channel ? ' · by ' + esc(a.channel) : '') + '</div>'
+      + (a.notes ? '<div style="margin-top:6px;font-size:15px">' + esc(a.notes) + '</div>' : '')
+      + '<div style="display:flex;gap:8px;margin-top:10px">'
+      + (a.link ? '<a class="btn ' + (a.needsPaul ? 'red' : '') + '" style="flex:1;text-align:center" href="' + esc(a.link) + '" target="_blank" rel="noopener">' + (a.needsPaul ? 'Answer' : 'Reschedule') + '</a>' : '')
+      + (tel ? '<a class="btn" style="flex:1;text-align:center" href="tel:' + esc(tel) + '">Call</a>' : '')
+      + '</div></div>';
+  }).join('');
+}
+
+/** Latest Stats row that has a value in column k. */
+function latestWith(k) { var S = DATA.stats || []; for (var i = S.length - 1; i >= 0; i--) { if (num(S[i][k]) != null) return S[i]; } return null; }
+function rowsSince(dateKey, days, from) { var end = d(from) || new Date(); var cut = new Date(end); cut.setDate(cut.getDate() - days + 1); cut.setHours(0, 0, 0, 0); return (DATA.stats || []).filter(function (r) { var x = d(r[dateKey]); return x && x >= cut && x <= end; }); }
+function sumOf(rows, k) { var s = 0, any = false; rows.forEach(function (r) { var n = num(r[k]); if (n != null) { s += n; any = true; } }); return any ? s : null; }
+function stale(row, key, days) { var x = d(row[key]); return x && (new Date() - x) / 86400000 > days; }
+function notConnected(title, color, letter, what) {
+  return '<div class="card"><h3><span class="logo" style="background:' + color + '">' + letter + '</span>' + title + ' <span class="tag">Not connected yet</span></h3>'
+    + '<div class="nc"><b>No numbers yet</b><p>' + what + '</p></div></div>';
+}
+function renderFacebook() {
+  var row = latestWith('FB followers');
+  if (!row) return notConnected('Facebook page', '#1877F2', 'f', 'Shows followers, reach and new reviews every morning once Paul gives AIGL access to the GRD Facebook page. Jason will walk you through it (2 minutes).');
+  var S = DATA.stats || [], i = S.indexOf(row), wk = null;
+  for (var j = i - 1; j >= 0; j--) { if ((d(row['Date']) - d(S[j]['Date'])) / 86400000 >= 7 && num(S[j]['FB followers']) != null) { wk = S[j]; break; } }
+  var delta = wk ? num(row['FB followers']) - num(wk['FB followers']) : null;
+  var last7 = rowsSince('Date', 7, row['Date']);
+  var rv = sumOf(last7, 'FB new reviews');
+  var old = stale(row, 'Date', 2);
+  return '<div class="card"><h3><span class="logo" style="background:#1877F2">f</span>Facebook page' + (old ? ' <span class="tag warn">Not updated lately</span>' : '') + '</h3><div class="mini">'
+    + '<div><b>' + fmt(row['FB followers']) + (delta != null ? '<em>' + (delta >= 0 ? '+' : '') + delta + ' wk</em>' : '') + '</b><span>Followers</span></div>'
+    + '<div><b>' + fmt(row['FB reach']) + '</b><span>People reached</span></div>'
+    + '<div><b>' + fmt(row['FB post engagements']) + '</b><span>Likes, comments, shares</span></div>'
+    + '<div><b>' + (rv == null ? '-' : rv) + '</b><span>New reviews (7 days)</span></div>'
+    + '</div><div class="asof">Numbers for ' + fmtD(row['Date']) + (num(row['FB total reviews']) != null ? ' · ' + fmt(row['FB total reviews']) + ' reviews total' : '') + '</div></div>';
+}
+function renderGoogle() {
+  var row = latestWith('GBP calls');
+  if (!row) return notConnected('Google Business Profile', '#EA4335', 'G', 'Shows calls from Google, how many people saw GRD on Search and Maps, and new reviews, once Paul adds AIGL as a manager on the Google Business Profile.');
+  var dk = row['GBP data date'] ? 'GBP data date' : 'Date';
+  var last7 = (DATA.stats || []).filter(function (r) { var x = d(r[dk]); var e = d(row[dk]); return x && e && x <= e && (e - x) / 86400000 < 7; });
+  var views = (sumOf(last7, 'GBP views (Search)') || 0) + (sumOf(last7, 'GBP views (Maps)') || 0);
+  var rating = num(row['GBP rating']);
+  return '<div class="card"><h3><span class="logo" style="background:#EA4335">G</span>Google Business Profile' + (stale(row, 'Date', 2) ? ' <span class="tag warn">Not updated lately</span>' : '') + '</h3><div class="mini">'
+    + '<div><b>' + fmt(sumOf(last7, 'GBP calls')) + '</b><span>Calls from Google (7 days)</span></div>'
+    + '<div><b>' + fmt(views) + '</b><span>Profile views (7 days)</span></div>'
+    + '<div><b>' + fmt(sumOf(last7, 'GBP website clicks')) + '</b><span>Website clicks (7 days)</span></div>'
+    + '<div><b>' + (rating != null ? rating.toFixed(1) + '★' : '-') + '</b><span>' + fmt(row['GBP total reviews']) + ' reviews · ' + fmt(sumOf(last7, 'GBP new reviews')) + ' new</span></div>'
+    + '</div><div class="asof">Google sends these about 3 days late. Latest: ' + fmtD(row[dk]) + '</div></div>';
+}
+
+// ---------- PHOTOS ----------
+var JOB = lsGet('grdJob'), PHASE = lsGet('grdPhase') || '', QUEUE = [], UPLOADING = false, QID = 0;
+function renderPhotos() {
+  var jobs = (DATA.jobs || []).map(function (j) { return j.name; });
+  if (JOB && jobs.indexOf(JOB) < 0) jobs.unshift(JOB);
+  $('jobchips').innerHTML = jobs.length ? jobs.map(function (j) { return '<button class="chip' + (j === JOB ? ' on' : '') + '" data-job="' + esc(j) + '">' + esc(j) + '</button>'; }).join('') : '<span style="color:var(--muted);font-size:15px;padding:10px 2px">No jobs yet. Type the first one below.</span>';
+  document.querySelectorAll('#phase button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === PHASE); });
+  var P = DATA.photos || [];
+  $('recent-photos').innerHTML = P.length ? P.slice(0, 8).map(function (r) {
+    return '<div class="r"><div><b>' + esc(r['Job']) + '</b> · ' + esc(r['Phase']) + '<br><small style="color:var(--muted)">' + fmtDT(r['Uploaded']) + '</small></div>' + (r['Photo link'] ? '<a href="' + esc(r['Photo link']) + '" target="_blank" rel="noopener">View</a>' : '') + '</div>';
+  }).join('') : '<span style="color:var(--muted)">No photos yet.</span>';
+}
+function pickedJob() { var t = $('job-new').value.trim(); return t || JOB; }
+function readyForPhotos() {
+  if (!pickedJob()) { toast('Pick a job or type one first'); $('job-new').focus(); return false; }
+  if (!PHASE) { toast('Tap Before, During or After first'); return false; }
+  return true;
+}
+function shrink(file, max, q) {
+  return new Promise(function (res, rej) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      var c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', q));
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Could not read that photo')); };
+    img.src = url;
+  });
+}
+function addFiles(list) {
+  var job = pickedJob(), phase = PHASE, note = $('photo-note').value.trim();
+  [].slice.call(list || []).forEach(function (f) {
+    if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) return;
+    QUEUE.push({ id: ++QID, file: f, job: job, phase: phase, note: note, askId: activeAsk() ? ASK : '', status: 'wait', thumb: URL.createObjectURL(f) });
+  });
+  if ($('job-new').value.trim()) { JOB = job; lsSet('grdJob', JOB); }
+  drawQueue(); pump();
+}
+function drawQueue() {
+  $('thumbs').innerHTML = QUEUE.map(function (q) {
+    var label = { wait: 'Waiting', up: 'Uploading...', ok: 'Saved ✓', err: 'Failed · tap to retry' }[q.status];
+    return '<div class="thumb ' + q.status + '" data-q="' + q.id + '"><img src="' + q.thumb + '" alt=""><div class="st">' + label + '</div>' + (q.status === 'ok' ? '' : '<button class="x" data-del="' + q.id + '" aria-label="Remove">×</button>') + '</div>';
+  }).join('');
+}
+function pump() {
+  if (UPLOADING) return;
+  var q = QUEUE.filter(function (x) { return x.status === 'wait'; })[0];
+  if (!q) return;
+  UPLOADING = true; q.status = 'up'; drawQueue();
+  var idx = QUEUE.filter(function (x) { return x.job === q.job && x.phase === q.phase; }).indexOf(q) + 1;
+  shrink(q.file, 2400, 0.85).then(function (dataUrl) {
+    return call('uploadPhoto', { job: q.job, phase: q.phase, dataUrl: dataUrl, note: q.note, index: idx, askId: q.askId });
+  }).then(function (r) {
+    if (r && r.error) { if (handleAuthError(r.error)) { q.status = 'wait'; return; } throw new Error(r.error); }
+    q.status = 'ok'; vibrate(30);
+    if (r.ask) { var was = askById(r.ask['Ask ID']); var before = was && was['Status']; putAsk(r.ask); if (before !== 'Done' && r.ask['Status'] === 'Done') toast('That\'s ' + r.ask['Uploaded count'] + '! Ask done. Keep adding if you have more.', 3500); renderAsks(); }
+    DATA.photos = [{ 'Uploaded': new Date().toISOString(), 'Job': r.job, 'Phase': r.phase, 'Photo link': r.url }].concat(DATA.photos || []);
+    if (!(DATA.jobs || []).some(function (j) { return j.name === r.job; })) DATA.jobs = [{ name: r.job }].concat(DATA.jobs || []);
+    if (QUEUE.every(function (x) { return x.status === 'ok' || x.status === 'err'; })) toast('Photos saved to ' + r.job + ' / ' + r.phase);
+  }).catch(function (e) {
+    q.status = 'err'; toast(e.message || 'Upload failed. Check signal and tap the photo to retry.', 3200);
+  }).then(function () {
+    UPLOADING = false; drawQueue(); renderPhotos(); pump();
+  });
+}
+
+// ---------- RECORDER (used by Talk and by "Request changes") ----------
+var MAX_SECS = 300;
+function pickMime() {
+  var c = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+  for (var i = 0; i < c.length; i++) { if (MediaRecorder.isTypeSupported(c[i])) return c[i]; }
+  return '';
+}
+/* ids: btn, icon, label, timer, hint, text, audio. idle: button text when idle. sim: words for the preview. */
+function Recorder(ids, idle, hintIdle, sim) {
+  this.ids = ids; this.idle = idle; this.hintIdle = hintIdle; this.simWords = sim;
+  this.rec = null; this.stream = null; this.chunks = []; this.recog = null; this.recogOn = false;
+  this.t0 = 0; this.tick = null; this.audio = null; this.secs = 0; this.base = ''; this.on = false; this.sim = null;
+}
+Recorder.prototype.el = function (k) { return $(this.ids[k]); };
+Recorder.prototype.hint = function (h, isHtml) { var e = this.el('hint'); if (isHtml) e.innerHTML = h; else e.textContent = h; };
+Recorder.prototype.set = function (on) {
+  this.on = on;
+  this.el('btn').classList.toggle('rec', on);
+  this.el('label').textContent = on ? 'Tap to stop' : (this.audio ? 'Tap to record again' : this.idle);
+  this.el('icon').innerHTML = '<use href="#i-' + (on ? 'stop' : 'mic') + '"/>';
+};
+Recorder.prototype.startTimer = function () {
+  var me = this; me.t0 = Date.now(); clearInterval(me.tick);
+  me.tick = setInterval(function () {
+    var s = Math.floor((Date.now() - me.t0) / 1000);
+    me.el('timer').textContent = Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+    if (s >= MAX_SECS) { me.stop(); toast('5 minute limit. Send this one and start another.'); }
+  }, 250);
+};
+Recorder.prototype.toggle = function () { return this.on ? this.stop() : this.start(); };
+Recorder.prototype.start = function () {
+  var me = this;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return me.fallback('This phone cannot record in the app.');
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+    me.stream = stream; me.chunks = []; me.audio = null; me.el('audio').classList.add('hide');
+    var mime = pickMime(), opts = mime ? { mimeType: mime, audioBitsPerSecond: 48000 } : {};
+    try { me.rec = new MediaRecorder(stream, opts); } catch (e) { me.rec = new MediaRecorder(stream); }
+    me.rec.ondataavailable = function (e) { if (e.data && e.data.size) me.chunks.push(e.data); };
+    me.rec.onstop = function () {
+      me.audio = new Blob(me.chunks, { type: me.rec.mimeType || mime || 'audio/webm' });
+      me.secs = Math.round((Date.now() - me.t0) / 1000);
+      me.el('audio').src = URL.createObjectURL(me.audio); me.el('audio').classList.remove('hide');
+      me.stream.getTracks().forEach(function (t) { t.stop(); });
+      me.set(false); me.hint('Got it. Check the words below, then tap Send.');
+    };
+    me.rec.start(1000); me.startTimer(); me.set(true); vibrate(40);
+    me.hint('Listening... talk like you would on the phone.');
+    me.listen();
+  }).catch(function (e) {
+    me.fallback(e && e.name === 'NotAllowedError' ? 'The microphone is blocked for this app.' : 'Could not start the microphone.');
+  });
+};
+Recorder.prototype.listen = function () {
+  var me = this, SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { me.hint('Listening... (live words are not available on this phone, but we still get your voice)'); return; }
+  try {
+    me.recog = new SR(); me.recog.lang = 'en-US'; me.recog.continuous = true; me.recog.interimResults = true;
+    me.base = me.el('text').value.trim(); me.recogOn = true;
+    me.recog.onresult = function (e) {
+      var fin = '', mid = '';
+      for (var i = 0; i < e.results.length; i++) { if (e.results[i].isFinal) fin += e.results[i][0].transcript + ' '; else mid += e.results[i][0].transcript; }
+      me.el('text').value = (me.base + ' ' + fin + mid).replace(/\s+/g, ' ').trim();
+    };
+    me.recog.onerror = function (e) { if (e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed') { me.recogOn = false; me.hint('Recording. (Live words are off on this phone, but we still get your voice.)'); } };
+    me.recog.onend = function () { if (me.on && me.recogOn) { me.base = me.el('text').value.trim(); try { me.recog.start(); } catch (x) {} } };
+    me.recog.start();
+  } catch (e) { me.recogOn = false; }
+};
+Recorder.prototype.stop = function () {
+  clearInterval(this.tick); vibrate(30);
+  this.recogOn = false; try { this.recog && this.recog.stop(); } catch (e) {}
+  if (this.sim) { this.sim.stop(); return; }
+  if (this.rec && this.rec.state !== 'inactive') this.rec.stop(); else this.set(false);
+};
+Recorder.prototype.fallback = function (why) {
+  if (PREVIEW) return this.simulate();
+  this.set(false);
+  this.hint(esc(why) + ' <b>Tap the box below and use the microphone on your keyboard</b> to talk, then tap Send.', true);
+  this.el('text').focus();
+};
+/* Preview only: the preview page cannot use the microphone, so this fakes a short recording. */
+Recorder.prototype.simulate = function () {
+  var me = this, words = me.simWords.split(' '), i = 0;
+  me.audio = null; me.el('audio').classList.add('hide'); me.el('text').value = '';
+  me.startTimer(); me.set(true); me.hint('Preview: simulated recording. On Paul\'s phone this uses the real microphone.');
+  var iv = setInterval(function () { if (i < words.length) me.el('text').value += (i ? ' ' : '') + words[i++]; else me.sim && me.sim.stop(); }, 170);
+  me.sim = { stop: function () { clearInterval(iv); clearInterval(me.tick); me.secs = Math.round((Date.now() - me.t0) / 1000); me.audio = new Blob(['x'], { type: 'audio/webm' }); me.sim = null; me.set(false); me.hint('Got it. Check the words below, then tap Send.'); } };
+};
+Recorder.prototype.clear = function () {
+  if (this.on) this.stop();
+  this.audio = null; this.secs = 0; this.el('text').value = ''; this.el('audio').classList.add('hide'); this.el('timer').textContent = '0:00';
+  this.set(false); this.hint(this.hintIdle);
+};
+Recorder.prototype.payload = function () {
+  var me = this, text = me.el('text').value.trim();
+  return (me.audio ? blobToDataUrl(me.audio) : Promise.resolve('')).then(function (dataUrl) {
+    return { transcript: text, notes: text, audioDataUrl: dataUrl, mimeType: me.audio ? me.audio.type : '', seconds: me.secs };
+  });
+};
+function blobToDataUrl(b) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = rej; r.readAsDataURL(b); }); }
+
+// ---------- TALK ----------
+var TALK = new Recorder({ btn: 'ptt', icon: 'ptt-ic', label: 'ptt-label', timer: 'timer', hint: 'talk-hint', text: 'transcript', audio: 'playback' },
+  'Tap to talk', 'Tap once to start, tap again when you\'re done.',
+  'Hey Jason, it\'s Paul. The lady on County Road 42 left us a one star review saying we never called her back, but she called on a Sunday. Can you answer it nice and check that Paula is taking messages on weekends. Thanks.');
+function sendTalk() {
+  if (TALK.on) { toast('Tap the button to stop first'); return; }
+  if (!TALK.el('text').value.trim() && !TALK.audio) { toast('Say or type something first'); return; }
+  var btn = $('t-send'); btn.disabled = true; btn.lastChild.textContent = 'Sending...';
+  TALK.payload().then(function (p) { return call('saveRequest', p); }).then(function (r) {
+    if (r && r.error) { if (!handleAuthError(r.error)) toast(r.error, 3500); return; }
+    DATA.requests = r.requests || DATA.requests; TALK.clear(); renderRequests(); renderToday(); vibrate([40, 60, 40]);
+    toast('Sent! Jason has it.', 3000);
+  }).catch(function () { toast('Not sent. Check your signal and tap Send again.', 3500); })
+    .then(function () { btn.disabled = false; btn.lastChild.textContent = 'Send'; });
+}
+function reqCard(r) {
+  var st = r['Status'] || 'New';
+  return '<div class="card req ' + esc(st) + '" data-req="' + esc(r['Request ID']) + '"><div class="top2"><span class="when">' + fmtDT(r['Created']) + (r['Type'] === 'Voice' ? ' · voice note' : '') + '</span><span class="pill ' + esc(st) + '">' + esc(st) + '</span></div>'
+    + '<div class="msg">' + esc(String(r['Message / transcript'] || '(voice note)').slice(0, 260)) + '</div>'
+    + (r['Reply from AIGL'] ? '<div class="reply"><b>Jason:</b> ' + esc(r['Reply from AIGL']) + '</div>' : '') + '</div>';
+}
+function renderRequests() {
+  var R = DATA.requests || [];
+  $('req-list').innerHTML = R.length ? R.map(reqCard).join('') : '<div class="card" style="color:var(--muted)">No requests yet.</div>';
+}
+
+// ---------- APPROVE ----------
+var AP_FILTER = 'All', AP_OPEN = null, AP_CONFIRM = null;
+var AP_TYPES = {
+  'Blog article': { tag: 'BLOG', color: '#0E0E10', f: 'Articles' },
+  'Facebook post': { tag: 'FB', color: '#1877F2', f: 'Facebook' },
+  'Facebook ad': { tag: 'AD', color: '#D21F26', f: 'Ads' },
+  'Google post': { tag: 'G', color: '#EA4335', f: '' },
+  'Email': { tag: '@', color: '#4B5563', f: '' },
+  'Other': { tag: '•', color: '#8A9099', f: '' }
+};
+var CHANGES = new Recorder({ btn: 'ch-ptt', icon: 'ch-ic', label: 'ch-label', timer: 'ch-timer', hint: 'ch-hint', text: 'ch-text', audio: 'ch-audio' },
+  'Tap to talk', 'Say what to change. Tap again when you\'re done.',
+  'Mostly good. Take out the part about Verbena, folks out there get touchy about that. And say we pull the county permit for them, they don\'t have to.');
+function snoozed() { try { return JSON.parse(lsGet('grdLater') || '{}'); } catch (e) { return {}; } }
+function apType(r) { return AP_TYPES[r['Type']] || AP_TYPES.Other; }
+function apWaiting() { return (DATA.approvals || []).filter(function (r) { return r['Status'] === 'Waiting on Paul'; }); }
+function money0(v) { var n = num(String(v).replace(/[$,]/g, '')); return n == null ? String(v || '') : '$' + n.toLocaleString('en-US'); }
+function apImages(r) { return String(r['Preview image(s)'] || '').split(/\s*\n\s*|\s+\|\s+|,\s*(?=https?:\/\/)/).map(function (x) { return x.trim(); }).filter(Boolean); }
+function typeTag(r) { var t = apType(r); return '<span class="ttag" style="background:' + t.color + '">' + t.tag + '</span>'; }
+function apCard(r) {
+  var img = apImages(r)[0], wait = r['Status'] === 'Waiting on Paul', later = wait && snoozed()[r['ID']];
+  return '<button class="apcard' + (wait ? ' wait' : '') + '" data-ap="' + esc(r['ID']) + '">'
+    + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : '<div class="noimg">' + typeTag(r) + '</div>')
+    + '<div class="apc"><div class="apt">' + typeTag(r) + ' <span>' + esc(r['Type']) + '</span>' + (later ? ' <span class="tag">Later</span>' : '') + '</div>'
+    + '<b>' + esc(r['Title']) + '</b>'
+    + (r['Type'] === 'Facebook ad' && r['Ad budget'] ? '<div class="apm money">Budget ' + esc(money0(r['Ad budget'])) + (r['Ad run dates'] ? ' · ' + esc(r['Ad run dates']) : '') + '</div>' : '')
+    + (wait ? '' : '<div class="apm"><span class="pill ' + esc(String(r['Status']).replace(/ /g, '-')) + '">' + esc(r['Status']) + '</span> ' + (r['Live link'] ? '<span class="livetag">Live</span>' : fmtD(r['Decided'] || r['Submitted'])) + '</div>')
+    + '</div></button>';
+}
+function renderApprove() {
+  var A = DATA.approvals || [], wait = apWaiting();
+  $('ap-dot').textContent = wait.length; $('ap-dot').classList.toggle('hide', !wait.length);
+  $('today-approve').innerHTML = wait.length ? '<button class="btn red" data-go="approve" style="margin:4px 0 6px">' + wait.length + ' waiting for your OK · Tap to review</button>' : '';
+  var chips = ['All', 'Articles', 'Facebook', 'Ads'];
+  $('ap-filters').innerHTML = chips.map(function (c) { return '<button class="chip' + (c === AP_FILTER ? ' on' : '') + '" data-apf="' + c + '">' + c + '</button>'; }).join('');
+  var fit = function (r) { return AP_FILTER === 'All' || apType(r).f === AP_FILTER; };
+  var sz = snoozed();
+  var w = wait.filter(fit).sort(function (a, b) { return (sz[a['ID']] ? 1 : 0) - (sz[b['ID']] ? 1 : 0); });
+  $('ap-waiting').innerHTML = w.length ? w.map(apCard).join('') : '<div class="card" style="color:var(--muted)">Nothing waiting on you' + (AP_FILTER === 'All' ? '' : ' here') + '. Nice.</div>';
+  var done = A.filter(function (r) { return r['Status'] !== 'Waiting on Paul' && fit(r); });
+  $('ap-done').innerHTML = done.length ? done.map(apCard).join('') : '<div class="card" style="color:var(--muted)">Nothing yet.</div>';
+  $('ap-count').textContent = wait.length ? '(' + wait.length + ')' : '';
+  if (AP_OPEN) { var still = A.filter(function (r) { return r['ID'] === AP_OPEN; })[0]; if (still) openAp(still['ID'], true); else closeAp(); }
+}
+function mdToHtml(md) {
+  var out = [], list = null;
+  function inline(t) {
+    return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\s)_(.+?)_(?=\s|$|[.,;:])/g, '$1<i>$2</i>')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (m, txt, url) { return /^https?:/.test(url) ? '<a href="' + url + '" target="_blank" rel="noopener">' + txt + '</a>' : '<u>' + txt + '</u>'; });
+  }
+  function close() { if (list) { out.push('</' + list + '>'); list = null; } }
+  String(md || '').split('\n').forEach(function (line) {
+    var t = line.trim(), m;
+    if (!t) { close(); return; }
+    if ((m = t.match(/^(#{1,3})\s+(.*)$/))) { close(); if (m[1].length > 1) out.push('<h' + (m[1].length + 1) + '>' + inline(m[2]) + '</h' + (m[1].length + 1) + '>'); return; }
+    if ((m = t.match(/^[-*]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push('<li>' + inline(m[1]) + '</li>'); return; }
+    if ((m = t.match(/^\d+\.\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push('<li>' + inline(m[1]) + '</li>'); return; }
+    close(); out.push('<p>' + inline(t) + '</p>');
+  });
+  close(); return out.join('');
+}
+function openAp(id, keepScroll) {
+  var r = (DATA.approvals || []).filter(function (x) { return x['ID'] === id; })[0]; if (!r) return;
+  AP_OPEN = id; AP_CONFIRM = null;
+  var imgs = apImages(r), isAd = r['Type'] === 'Facebook ad', wait = r['Status'] === 'Waiting on Paul';
+  var adRows = [['Budget', r['Ad budget'] && money0(r['Ad budget'])], ['Run dates', r['Ad run dates']], ['Audience', r['Ad audience']], ['Details', r['Ad details']]].filter(function (x) { return x[1]; });
+  var copy = r['Copy text'] || '';
+  $('ap-body').innerHTML = imgs.map(function (u, i) { return '<img class="aphero" src="' + esc(u) + '" alt="">'; }).join('')
+    + '<div class="apt" style="margin-top:12px">' + typeTag(r) + ' <span>' + esc(r['Type']) + '</span> <span class="pill ' + esc(String(r['Status']).replace(/ /g, '-')) + '">' + esc(r['Status']) + '</span></div>'
+    + '<h1 class="aptitle">' + esc(r['Title']) + '</h1>'
+    + (r['Summary'] ? '<p class="apsum">' + esc(r['Summary']) + '</p>' : '')
+    + (adRows.length ? '<div class="addet"><b>What you\'re approving</b><table>' + adRows.map(function (x) { return '<tr><th>' + x[0] + '</th><td>' + esc(x[1]) + '</td></tr>'; }).join('') + '</table><small>Approving only tells Jason. Nothing runs or gets charged until he launches it.</small></div>' : '')
+    + (r['Preview link'] ? '<a class="btn ghost" href="' + esc(r['Preview link']) + '" target="_blank" rel="noopener" style="margin:12px 0">Open preview ↗</a>' : '')
+    + (r['Live link'] ? '<a class="btn" href="' + esc(r['Live link']) + '" target="_blank" rel="noopener" style="margin:12px 0;background:var(--green)">Live · see it ↗</a>' : '')
+    + (r['Service page'] ? '<div class="apmeta">Goes with: ' + esc(r['Service page']) + (r['Slug'] ? ' · ' + esc(r['Slug']) : '') + '</div>' : '')
+    + (copy ? '<div class="apcopy">' + (r['Type'] === 'Blog article' ? mdToHtml(copy) : '<p>' + esc(copy).replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>') + '</p>') + '</div>' : '')
+    + (r["Paul's notes"] ? '<div class="card" style="background:#F4F5F6"><b>Notes</b><div style="white-space:pre-wrap;margin-top:6px;font-size:15px">' + esc(r["Paul's notes"]) + '</div></div>' : '');
+  $('ap-approve').innerHTML = '✅ Approve' + (isAd && r['Ad budget'] ? '<small class="bud">— budget ' + esc(money0(r['Ad budget'])) + '</small>' : '');
+  $('ap-actions').classList.toggle('hide', !wait);
+  $('ap-changes').classList.add('hide');
+  $('ap-list-wrap').classList.add('hide'); $('ap-reader').classList.remove('hide');
+  if (!keepScroll) window.scrollTo(0, 0);
+}
+function closeAp() {
+  if (CHANGES.on) CHANGES.stop();
+  AP_OPEN = null; $('ap-reader').classList.add('hide'); $('ap-list-wrap').classList.remove('hide'); $('ap-actions').classList.add('hide');
+}
+function decide(decision, p) {
+  var id = AP_OPEN, btns = document.querySelectorAll('#ap-actions button, #ch-send');
+  btns.forEach(function (b) { b.disabled = true; });
+  return call('decideApproval', Object.assign({ id: id, decision: decision }, p || {})).then(function (r) {
+    if (r && r.error) { if (!handleAuthError(r.error)) toast(r.error, 3500); return; }
+    var sz = snoozed(); delete sz[id]; lsSet('grdLater', JSON.stringify(sz));
+    DATA.approvals = r.approvals; CHANGES.clear(); closeAp(); renderApprove(); vibrate([40, 60, 40]);
+    toast(decision === 'Approved' ? 'Approved. Jason has been told.' : 'Sent. Jason will make the changes.', 3200);
+  }).catch(function () { toast('Not saved. Check your signal and try again.', 3500); })
+    .then(function () { btns.forEach(function (b) { b.disabled = false; }); });
+}
+function approveTap() {
+  var b = $('ap-approve');
+  if (AP_CONFIRM !== AP_OPEN) { AP_CONFIRM = AP_OPEN; b.dataset.was = b.innerHTML; b.innerHTML = 'Tap again to approve'; b.classList.add('confirm'); setTimeout(function () { if (AP_CONFIRM) { AP_CONFIRM = null; b.innerHTML = b.dataset.was; b.classList.remove('confirm'); } }, 3500); return; }
+  AP_CONFIRM = null; b.classList.remove('confirm'); b.innerHTML = b.dataset.was; decide('Approved');
+}
+function changesTap() {
+  $('ap-actions').classList.add('hide'); $('ap-changes').classList.remove('hide');
+  CHANGES.clear(); $('ap-changes').scrollIntoView({ behavior: 'smooth', block: 'start' }); CHANGES.start();
+}
+function laterTap() {
+  var sz = snoozed(); sz[AP_OPEN] = Date.now(); lsSet('grdLater', JSON.stringify(sz));
+  closeAp(); renderApprove(); toast('OK. It stays in your list for later.');
+}
+function sendChanges() {
+  if (CHANGES.on) { toast('Tap the button to stop first'); return; }
+  if (!CHANGES.el('text').value.trim() && !CHANGES.audio) { toast('Say or type what to change first'); return; }
+  CHANGES.payload().then(function (p) { decide('Changes requested', p); });
+}
+
+// ---------- ASKS (things AIGL needs from Paul) ----------
+var ASK = lsGet('grdAsk'), ASK_OPEN = null;
+var ASKREC = new Recorder({ btn: 'ak-ptt', icon: 'ak-ic', label: 'ak-label', timer: 'ak-timer', hint: 'ak-hint', text: 'ak-text', audio: 'ak-audio' },
+  'Tap to talk', 'Talk or type your answer, then tap Send.',
+  'Got about six done so far. The Hendrix ramp in Thorsby was a private job, not DRR, so you can use that one.');
+function askById(id) { return (DATA.asks || []).filter(function (a) { return a['Ask ID'] === id; })[0]; }
+function putAsk(a) { var L = DATA.asks || []; for (var i = 0; i < L.length; i++) { if (L[i]['Ask ID'] === a['Ask ID']) { L[i] = a; return; } } L.push(a); }
+function openAsks() { return (DATA.asks || []).filter(function (a) { return a['Status'] === 'Open' || a['Status'] === 'In progress'; }); }
+function activeAsk() { var a = ASK && askById(ASK); return a && a['Type'] === 'Photos' ? a : null; }
+function progHtml(a, dark) {
+  if (a['Type'] !== 'Photos') return '';
+  var n = Number(a['Uploaded count']) || 0, t = Number(a['Target count']) || 0, pct = t ? Math.min(100, n / t * 100) : 0;
+  return '<div class="prog"><i style="width:' + pct + '%"></i></div><div class="progl">' + n + (t ? ' of ' + t : '') + ' photos' + (a['Status'] === 'Done' ? ' · Done ✓' : '') + '</div>';
+}
+function short(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '...' : t; }
+function renderAsks() {
+  var A = openAsks();
+  $('today-asks').innerHTML = A.length ? '<div class="asks"><h3>AIGL needs from you</h3>' + A.map(function (a) {
+    var photos = a['Type'] === 'Photos';
+    return '<div class="ask"><b>' + esc(a['Title']) + '</b><p>' + esc(short(a['Details'], 120)) + '</p>' + progHtml(a)
+      + '<div class="row2">' + (photos ? '<button class="btn red" data-askphotos="' + esc(a['Ask ID']) + '"><svg><use href="#i-cam"/></svg>Add photos</button>' : '')
+      + '<button class="btn ghost" data-askopen="' + esc(a['Ask ID']) + '"' + (photos ? '' : ' style="grid-column:1/-1"') + '>' + (photos ? 'Details & reply' : 'Answer') + '</button></div></div>';
+  }).join('') + '</div>' : '';
+  var pa = activeAsk();
+  $('photo-ask').innerHTML = pa ? '<div class="pask"><div class="top2"><div><small style="color:var(--red);font-weight:800">FOR AIGL\'S ASK</small><br><b>' + esc(pa['Title']) + '</b></div><button class="x2" data-askclear="1" aria-label="Not for this ask">×</button></div>'
+    + progHtml(pa) + '<div class="acts2"><button class="btn ghost" data-askopen="' + esc(pa['Ask ID']) + '">Details & reply</button>'
+    + (pa['Status'] !== 'Done' ? '<button class="btn ok" data-askdone="' + esc(pa['Ask ID']) + '">I\'m done</button>' : '<button class="btn ghost" data-askclear="1">Finished ✓</button>') + '</div></div>' : '';
+  if (ASK_OPEN && VIEW === 'ask') drawAsk();
+}
+function drawAsk() {
+  var a = askById(ASK_OPEN); if (!a) return;
+  var done = a['Status'] === 'Done';
+  $('ask-body').innerHTML = '<div class="apt">' + '<span class="pill ' + (done ? 'Done' : (a['Status'] === 'Open' ? 'New' : 'Working')) + '">' + esc(a['Status']) + '</span> <span>' + esc(a['Type']) + ' · from ' + esc(a['From'] || 'AIGL') + ' · ' + fmtD(a['Created']) + '</span></div>'
+    + '<h1 class="aptitle">' + esc(a['Title']) + '</h1><div class="askdet">' + esc(a['Details']).replace(/\n/g, '<br>') + (a['Type'] === 'Photos' ? '<div style="margin-top:12px">' + progHtml(a).replace('class="prog"', 'class="prog" style="background:#E6E7EA"') + '</div>' : '') + '</div>'
+    + (a['Type'] === 'Photos' ? '<button class="btn red" data-askphotos="' + esc(a['Ask ID']) + '" style="margin-bottom:10px"><svg><use href="#i-cam"/></svg>Add photos for this</button>' : '')
+    + (a["Paul's reply"] ? '<div class="card" style="background:#F4F5F6"><b>Your replies</b><div style="white-space:pre-wrap;margin-top:6px;font-size:15px">' + esc(String(a["Paul's reply"]).replace(/ \[voice: [^\]]+\]/g, ' (voice note)')) + '</div></div>' : '');
+  $('ask-done').classList.toggle('hide', done);
+}
+function openAsk(id) { ASK_OPEN = id; ASKREC.clear(); go('ask'); drawAsk(); }
+function askPhotos(id) { ASK = id; lsSet('grdAsk', id); go('photos'); renderAsks(); }
+function sendAskReply() {
+  if (ASKREC.on) { toast('Tap the button to stop first'); return; }
+  if (!ASKREC.el('text').value.trim() && !ASKREC.audio) { toast('Say or type your answer first'); return; }
+  var btn = $('ak-send'); btn.disabled = true;
+  ASKREC.payload().then(function (p) { p.askId = ASK_OPEN; return call('askReply', p); }).then(function (r) {
+    if (r && r.error) { if (!handleAuthError(r.error)) toast(r.error, 3500); return; }
+    DATA.asks = r.asks; ASKREC.clear(); renderAsks(); drawAsk(); vibrate([40, 60, 40]); toast('Sent! Jason has your answer.', 3000);
+  }).catch(function () { toast('Not sent. Check your signal and try again.', 3500); }).then(function () { btn.disabled = false; });
+}
+function markAskDone(id) {
+  call('askDone', id).then(function (r) {
+    if (r && r.error) { if (!handleAuthError(r.error)) toast(r.error, 3500); return; }
+    DATA.asks = r.asks; if (ASK === id) { ASK = ''; lsSet('grdAsk', ''); }
+    renderAsks(); if (VIEW === 'ask') drawAsk(); vibrate([40, 60, 40]); toast('Marked done. Thanks, Jason has been told.', 3000);
+  }).catch(function () { toast('Not saved. Check your signal and try again.', 3500); });
+}
+
+// ---------- LEADS (from the old portal) ----------
+function renderLeads() {
+  var L = DATA.leads, fl = ['Open', 'All'].concat(DATA.statuses);
+  var newCount = L.filter(function (r) { return r['Status'] === 'New'; }).length;
+  $('lead-dot').textContent = newCount; $('lead-dot').classList.toggle('hide', !newCount);
+  $('filters').innerHTML = fl.map(function (f) { return '<button class="chip' + (f === FILTER ? ' on' : '') + '" data-f="' + esc(f) + '">' + esc(f) + '</button>'; }).join('');
+  var list = L.filter(function (r) { return FILTER === 'All' || (FILTER === 'Open' ? ['New', 'Contacted', 'Estimate scheduled', 'Estimate sent'].indexOf(r['Status']) > -1 : r['Status'] === FILTER); })
+    .sort(function (a, b) { return d(b['Created']) - d(a['Created']); });
+  $('lead-list').innerHTML = list.length ? list.map(function (r) {
+    var tel = String(r['Phone'] || '').replace(/[^0-9+]/g, '');
+    var opts = DATA.statuses.map(function (s) { return '<option' + (s === r['Status'] ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('');
+    return '<div class="lead" data-lead="' + esc(r['Lead ID']) + '"><div class="row1"><div><div class="nm">' + esc(r['Name']) + '</div><div class="meta">' + esc(r['Project type']) + ' · ' + esc(r['Town / address']) + '<br>' + fmtDT(r['Created']) + ' · ' + esc(r['Source']) + '</div></div><span class="pill ' + esc(String(r['Status']).replace(/ /g, '-')) + '">' + esc(r['Status']) + '</span></div>'
+      + (r['Details'] ? '<div class="det">' + esc(r['Details']) + '</div>' : '')
+      + (r['Call summary'] ? '<div class="sum"><b>Paula:</b> ' + esc(r['Call summary']) + '</div>' : '')
+      + '<div class="meta">' + [r['Timeline'] && ('Timeline: ' + esc(r['Timeline'])), r['Best time to call'] && ('Best time: ' + esc(r['Best time to call'])), r['Estimate ($)'] && ('Estimate: ' + money(r['Estimate ($)'])), r['Next step'] && ('Next: ' + esc(r['Next step']))].filter(Boolean).join(' · ') + '</div>'
+      + '<div class="acts">' + (tel ? '<a class="call" href="tel:' + tel + '">Call ' + esc(r['Phone']) + '</a>' : '') + (tel ? '<a href="sms:' + tel + '">Text</a>' : '') + '<a href="#" data-estlead="' + esc(r['Lead ID']) + '"' + (tel ? '' : ' style="grid-column:1/-1"') + '>＄ Build estimate</a>' + (r['Recording link'] ? '<a href="' + esc(r['Recording link']) + '" target="_blank" rel="noopener">Recording</a>' : '')
+      + '<select data-id="' + esc(r['Lead ID']) + '" aria-label="Change status"' + (r['Recording link'] ? '' : ' style="grid-column:1/-1"') + '>' + opts + '</select></div></div>';
+  }).join('') : '<div class="card">No leads in this list.</div>';
+}
+
+// ---------- REPORTS (from the old portal) ----------
+function renderReports() {
+  var L = DATA.leads, C = DATA.calls, W = DATA.website, ws = weekStart(), ms = monthStart();
+  var wk = L.filter(function (r) { return d(r['Created']) >= ws; }), mo = L.filter(function (r) { return d(r['Created']) >= ms; });
+  var st = count(L, 'Status'), won = st['Won'] || 0, lost = st['Lost'] || 0;
+  var callsWk = C.filter(function (r) { return d(r['Call time']) >= ws; }).length;
+  $('kpi-week').innerHTML = kpi(wk.length, 'New leads') + kpi(callsWk, 'Paula calls') + kpi((st['New'] || 0) + (st['Contacted'] || 0), 'Open to follow up', 'r') + kpi(st['Estimate scheduled'] || 0, 'Estimates scheduled');
+  var wonAmt = L.filter(function (r) { return r['Status'] === 'Won'; }).reduce(function (a, r) { return a + (Number(r['Job ($)']) || 0); }, 0);
+  var openAmt = L.filter(function (r) { return r['Status'] === 'Estimate sent' || r['Status'] === 'Estimate scheduled'; }).reduce(function (a, r) { return a + (Number(r['Estimate ($)']) || 0); }, 0);
+  $('kpi-pipe').innerHTML = kpi(mo.length, 'Leads this month') + kpi(money(openAmt), 'Open estimates') + kpi(money(wonAmt), 'Revenue won', 'g') + kpi((won + lost) ? Math.round(won / (won + lost) * 100) + '%' : '-', 'Close rate', 'g');
+  $('by-source').innerHTML = bars(count(L, 'Source'), DATA.sources);
+  $('by-status').innerHTML = bars(st, DATA.statuses);
+  var avg = C.length ? (C.reduce(function (a, r) { return a + (Number(r['Duration (min)']) || 0); }, 0) / C.length).toFixed(1) : '-';
+  $('kpi-calls').innerHTML = kpi(C.length, 'Calls answered') + kpi(callsWk, 'This week') + kpi(avg, 'Avg minutes');
+  $('call-list').innerHTML = C.slice().sort(function (a, b) { return d(b['Call time']) - d(a['Call time']); }).map(function (r) {
+    return '<div class="c"><div><b>' + esc(r['Caller number']) + '</b> <small>' + fmtDT(r['Call time']) + ' · ' + (Number(r['Duration (min)']) || 0).toFixed(1) + ' min</small><div>' + esc(r['Summary']) + '</div></div><div>' + (r['Recording link'] ? '<a href="' + esc(r['Recording link']) + '" target="_blank" rel="noopener">Listen</a>' : '') + '</div></div>';
+  }).join('') || 'No calls yet.';
+  var cut = dayStart(-30);
+  var W30 = W.filter(function (r) { return d(r['Date']) >= cut; }).sort(function (a, b) { return d(a['Date']) - d(b['Date']); });
+  function sum(k) { return W30.reduce(function (a, r) { return a + (Number(r[k]) || 0); }, 0); }
+  $('kpi-web').innerHTML = kpi(sum('Visits'), 'Visits') + kpi(sum('Users'), 'Visitors') + kpi(sum('Form submits'), 'Estimate forms', 'r') + kpi(sum('Chat / voice starts'), 'Paula chats on site');
+  var mx = Math.max.apply(null, W30.map(function (r) { return Number(r['Visits']) || 0; }).concat([1]));
+  $('spark').innerHTML = W30.slice(-14).map(function (r) { var x = d(r['Date']); return '<div><span>' + r['Visits'] + '</span><i style="height:' + ((Number(r['Visits']) || 0) / mx * 85) + 'px"></i><span>' + (x.getMonth() + 1) + '/' + x.getDate() + '</span></div>'; }).join('');
+  $('web-table').innerHTML = '<tr><th>Date</th><th class="n">Visits</th><th class="n">Forms</th><th class="n">Chats</th><th>Top page</th></tr>' + W30.slice().reverse().map(function (r) { var x = d(r['Date']); return '<tr><td>' + (x.getMonth() + 1) + '/' + x.getDate() + '</td><td class="n">' + r['Visits'] + '</td><td class="n">' + r['Form submits'] + '</td><td class="n">' + r['Chat / voice starts'] + '</td><td>' + esc(r['Top page']) + '</td></tr>'; }).join('');
+  ['pipe', 'calls', 'web'].forEach(function (s) { $('s-' + s).classList.toggle('hide', s !== SUB); });
+  document.querySelectorAll('#subtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.s === SUB); });
+}
+
+// ---------- navigation + events ----------
+var TAB_FOR = { reports: 'leads', doc: 'money', edit: 'money', send: 'money', ask: 'today', settings: '', msgs: '' };
+function go(v) {
+  if (VIEW === 'edit' && v !== 'edit' && typeof EDREC !== 'undefined' && EDREC.on) EDREC.stop();
+  if (VIEW === 'approve' && v !== 'approve' && AP_OPEN) closeAp();
+  if (VIEW === 'ask' && v !== 'ask' && ASKREC.on) ASKREC.stop();
+  VIEW = v;
+  var tv = TAB_FOR.hasOwnProperty(v) ? TAB_FOR[v] : v;
+  document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === tv); });
+  document.querySelectorAll('.view').forEach(function (s) { s.classList.toggle('on', s.id === 'v-' + v); });
+  window.scrollTo(0, 0);
+  document.body.classList.toggle('inchat', v === 'msgs');
+  if (v === 'settings' && typeof loadDevices === 'function') loadDevices();
+  if (typeof chatBadge === 'function') chatBadge();
+}
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  var tab = t.closest('#tabs button'); if (tab) return go(tab.dataset.v);
+  var g = t.closest('[data-go]'); if (g) return go(g.dataset.go);
+  if (t.closest('#refresh')) { load(true).then(function () { toast('Up to date'); }); return; }
+  if (t.closest('#retry')) return load();
+  if (t.closest('#pin-go')) {
+    var pin = $('pin').value.trim();
+    if (!/^\d{6}$/.test(pin)) { pinScreen('The PIN is 6 digits.'); return; }
+    overlay('<div class="spin"></div>');
+    return callOpen('pinLogin', pin, devName()).then(function (r) {
+      if (r && r.error) return pinScreen(r.error);
+      saveToken(r.token); APPURL = r.appUrl || ''; homeGuide(r.name);
+    }).catch(function () { pinScreen('No signal? Try again.'); });
+  }
+  if (t.closest('#guide-skip')) { overlay(null); return load(); }
+  var chip = t.closest('#filters .chip'); if (chip) { FILTER = chip.dataset.f; return renderLeads(); }
+  var sub = t.closest('#subtabs button'); if (sub) { SUB = sub.dataset.s; return renderReports(); }
+  var jc = t.closest('[data-job]'); if (jc) { JOB = jc.dataset.job; lsSet('grdJob', JOB); $('job-new').value = ''; return renderPhotos(); }
+  var ph = t.closest('#phase button'); if (ph) { PHASE = ph.dataset.p; lsSet('grdPhase', PHASE); return renderPhotos(); }
+  if (t.closest('#b-cam')) { if (readyForPhotos()) $('f-cam').click(); return; }
+  if (t.closest('#b-lib')) { if (readyForPhotos()) $('f-lib').click(); return; }
+  var del = t.closest('[data-del]'); if (del) { var id = Number(del.dataset.del); QUEUE = QUEUE.filter(function (q) { return q.id !== id || q.status === 'up'; }); return drawQueue(); }
+  var th = t.closest('.thumb.err'); if (th) { QUEUE.forEach(function (q) { if (q.id === Number(th.dataset.q)) q.status = 'wait'; }); drawQueue(); return pump(); }
+  var aph = t.closest('[data-askphotos]'); if (aph) return askPhotos(aph.dataset.askphotos);
+  var aop = t.closest('[data-askopen]'); if (aop) return openAsk(aop.dataset.askopen);
+  var adn = t.closest('[data-askdone]'); if (adn) return markAskDone(adn.dataset.askdone);
+  if (t.closest('[data-askclear]')) { ASK = ''; lsSet('grdAsk', ''); return renderAsks(); }
+  if (t.closest('#ask-done')) return markAskDone(ASK_OPEN);
+  if (t.closest('#ak-ptt')) return ASKREC.toggle();
+  if (t.closest('#ak-clear')) return ASKREC.clear();
+  if (t.closest('#ak-send')) return sendAskReply();
+  if (t.closest('#ptt')) return TALK.toggle();
+  if (t.closest('#t-clear')) return TALK.clear();
+  if (t.closest('#t-send')) return sendTalk();
+  var apf = t.closest('[data-apf]'); if (apf) { AP_FILTER = apf.dataset.apf; return renderApprove(); }
+  var apc = t.closest('[data-ap]'); if (apc) return openAp(apc.dataset.ap);
+  if (t.closest('#ap-back')) { closeAp(); return renderApprove(); }
+  if (t.closest('#ap-approve')) return approveTap();
+  if (t.closest('#ap-change')) return changesTap();
+  if (t.closest('#ap-later')) return laterTap();
+  if (t.closest('#ch-ptt')) return CHANGES.toggle();
+  if (t.closest('#ch-cancel')) { CHANGES.clear(); $('ap-changes').classList.add('hide'); $('ap-actions').classList.remove('hide'); return; }
+  if (t.closest('#ch-send')) return sendChanges();
+  var pv = t.closest('a[href^="#"]:not([href^="#deep:"])'); if (pv && PREVIEW) { e.preventDefault(); toast('Preview: this opens the real link on Paul\'s phone'); return; }
+});
+document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'pin') $('pin-go').click(); });
+document.addEventListener('input', function (e) { if (e.target.id === 'job-new') { document.querySelectorAll('#jobchips .chip').forEach(function (c) { c.classList.toggle('on', !e.target.value.trim() && c.dataset.job === JOB); }); } });
+document.addEventListener('change', function (e) {
+  if (e.target.id === 'f-cam' || e.target.id === 'f-lib') { addFiles(e.target.files); e.target.value = ''; return; }
+  var s = e.target.closest('select[data-id]'); if (!s) return;
+  var id = s.dataset.id, v = s.value;
+  call('setStatus', id, v).then(function (x) { if (x && x.error) { toast(x.error); return; } DATA = x; render(); toast('Saved: ' + v); }).catch(function (err) { toast('Not saved: ' + err.message); });
+});
+document.addEventListener('visibilitychange', function () { if (!document.hidden && DATA && !TALK.on && !CHANGES.on && !ASKREC.on && !UPLOADING && !AP_OPEN && ['ask', 'edit', 'send', 'doc', 'msgs'].indexOf(VIEW) < 0) load(true); });
+
+boot();
+</script>

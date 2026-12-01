@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Your Story – GRD Construction About Page</title>
+<style>
+  :root{--navy:#0F2A44;--red:#C8102E;--ink:#1d2733;--muted:#5b6b7c;--bg:#f4f6f9;--card:#fff;--line:#dde3ea}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.5}
+  header{background:var(--navy);color:#fff;padding:22px 18px 18px;text-align:center}
+  header h1{margin:0 0 4px;font-size:23px}
+  header p{margin:0;opacity:.85;font-size:15px}
+  .bar{height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin:14px auto 0;max-width:420px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+  main{max-width:640px;margin:0 auto;padding:18px 14px 120px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 18px;margin-bottom:16px;box-shadow:0 2px 6px rgba(0,0,0,.04)}
+  .sec{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--red);margin:0 0 6px}
+  .q{font-size:20px;font-weight:700;margin:0 0 6px;color:var(--navy)}
+  .hint{color:var(--muted);font-size:15px;margin:0 0 14px}
+  textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;resize:vertical}
+  textarea:focus{outline:2px solid var(--navy);border-color:transparent}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  button{font:inherit;border:0;border-radius:12px;padding:14px 18px;cursor:pointer;font-weight:700}
+  .mic{background:var(--red);color:#fff;flex:1 1 100%;font-size:19px;padding:18px}
+  .mic.on{background:#8a0b1f;animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{box-shadow:0 0 0 8px rgba(200,16,46,.18)}}
+  .nav{background:var(--navy);color:#fff;flex:1}
+  .ghost{background:#e9eef4;color:var(--navy);flex:1}
+  .status{font-size:14px;color:var(--muted);margin-top:8px;min-height:20px}
+  .intro p{margin:0 0 10px}
+  .done{text-align:center}
+  .done h2{color:var(--navy)}
+  footer{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;max-width:100%}
+  footer .in{max-width:640px;margin:0 auto;display:flex;gap:10px;width:100%}
+  .hide{display:none}
+  .hp{position:absolute;left:-9999px}
+  .note{font-size:13px;color:var(--muted);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tell Us Your Story, Paul</h1>
+  <p>For the About page on grdrenovators.com</p>
+  <div class="bar"><i id="prog"></i></div>
+</header>
+
+<main>
+  <div id="intro" class="card intro">
+    <p><b>Hey Paul,</b> this is how we write your About page so it sounds like you, not like a website.</p>
+    <p>There are <b id="qcount">14</b> short questions. For each one, tap the big red <b>🎤 Talk</b> button and just answer like you're telling a customer on the job site. Tap it again when you're done. You can fix any words in the box, or type instead.</p>
+    <p>Skip anything you don't want to answer. Your answers save on this phone as you go, so you can stop and come back later with the same link.</p>
+    <p class="hint">Takes about 10–15 minutes. Nothing gets posted until you've seen the finished page.</p>
+    <div class="row"><button class="nav" id="start">Let's go</button></div>
+  </div>
+
+  <div id="qcard" class="card hide">
+    <p class="sec" id="sec"></p>
+    <p class="q" id="q"></p>
+    <p class="hint" id="hint"></p>
+    <textarea id="ans" placeholder="Tap Talk and start talking, or type here…"></textarea>
+    <input class="hp" id="company_site" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <div class="row"><button class="mic" id="mic">🎤 Talk</button></div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div id="review" class="card hide">
+    <p class="q">All done? Here's what you said.</p>
+    <p class="hint">Tap any answer to change it. Then hit Send.</p>
+    <div id="list"></div>
+    <div class="row"><button class="nav" id="send">Send my answers</button></div>
+    <div class="status" id="sstatus"></div>
+  </div>
+
+  <div id="thanks" class="card done hide">
+    <h2>Thank you, Paul! 🙌</h2>
+    <p>Your answers are in. We'll write your About page and show it to you before it goes live.</p>
+    <p class="hint">A copy is on the "About Me" tab of your GRD CRM sheet, and in your email.</p>
+  </div>
+  <p class="note">Built for GRD Construction by AI Go Long</p>
+</main>
+
+<footer id="foot" class="hide"><div class="in">
+  <button class="ghost" id="back">← Back</button>
+  <button class="ghost" id="skip">Skip</button>
+  <button class="nav" id="next">Next →</button>
+</div></footer>
+
+<script>
+var ENDPOINT = 'https://script.google.com/macros/s/AKfycbwAwEvmP5wqKGLHl4mW20TdVyyzbAQ74o1WL6ixQGmXFrnpLpIi7SmG3W9-LOTkEmbH/exec';
+var QS = [
+  ['The basics', "What's your full name, what do folks call you, and what's your role at GRD?", 'Example: "Paul Dopson, owner. Everybody just calls me Paul."'],
+  ['The basics', 'What does GRD stand for, and when did you start the company?', 'If there’s a story behind the name, tell it.'],
+  ['How it started', 'How did you get into building and remodeling?', 'Walk us through it: who taught you, your first jobs, how you learned the trade.'],
+  ['How it started', 'What made you decide to go out on your own?', 'Was there a moment or a job that made you say "I’m doing this myself"?'],
+  ['Home', 'Tell us about your roots in Clanton and Chilton County.', 'Where you grew up, how long you’ve been here, family, church, ball teams — whatever you’re comfortable sharing.'],
+  ['Your work', 'What kind of work do you love doing most, and why?', 'Kitchens, bathrooms, decks, additions, repairs…'],
+  ['Your work', 'Tell us about a job you’re really proud of.', 'What did the house look like before, what did you do, and how did the homeowner react?'],
+  ['How you do business', 'What do you promise every customer?', 'What can a homeowner count on when they hire GRD?'],
+  ['How you do business', 'What do you do differently from other contractors around here?', 'What do customers tell you they appreciate?'],
+  ['How you do business', 'What will you never do, even for good money?', 'The things you won’t cut corners on.'],
+  ['Your crew', 'Who works with you? Tell us about your crew.', 'Names and roles if they’re OK being on the website, or just "me and a small crew."'],
+  ['Credentials', 'What licenses, insurance or certifications do you carry?', 'Only what you actually hold. We’ll never claim anything you don’t have.'],
+  ['Service area', 'What towns do you work in, and how far will you travel for a job?', 'Example: Clanton, Jemison, Thorsby, Verbena, Maplesville…'],
+  ['Outside work', 'When you’re not working, what are you doing?', 'Hunting, fishing, family, church, ballgames — a little personality goes a long way.'],
+  ['Last one', 'Anything else you want people to know about you or GRD? Anything we should NOT put on the site?', 'Also tell us if it’s OK to use your photo on the About page.']
+];
+var KEY = 'grd-about-v1', i = -1, ans = load(), started = Date.now();
+function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || {a:[],i:0}; } catch(e){ return {a:[],i:0}; } }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(ans)); } catch(e){} }
+var $ = function(id){ return document.getElementById(id); };
+$('qcount').textContent = QS.length;
+
+function show(n){
+  stopMic();
+  if (i >= 0 && i < QS.length) { ans.a[i] = $('ans').value.trim(); }
+  i = n; ans.i = Math.max(0, Math.min(n, QS.length - 1)); save();
+  $('prog').style.width = Math.round(Math.min(n, QS.length) / QS.length * 100) + '%';
+  $('intro').classList.add('hide');
+  if (n >= QS.length) { $('qcard').classList.add('hide'); $('foot').classList.add('hide'); review(); return; }
+  $('review').classList.add('hide'); $('qcard').classList.remove('hide'); $('foot').classList.remove('hide');
+  $('sec').textContent = 'Question ' + (n + 1) + ' of ' + QS.length + ' · ' + QS[n][0];
+  $('q').textContent = QS[n][1]; $('hint').textContent = QS[n][2];
+  $('ans').value = ans.a[n] || ''; $('status').textContent = '';
+  $('back').style.visibility = n === 0 ? 'hidden' : 'visible';
+  $('next').textContent = n === QS.length - 1 ? 'Review →' : 'Next →';
+  window.scrollTo(0, 0);
+}
+function review(){
+  var L = $('list'); L.innerHTML = '';
+  QS.forEach(function(q, k){
+    var d = document.createElement('div'); d.style.cssText = 'border-top:1px solid #dde3ea;padding:12px 0;cursor:pointer';
+    var t = document.createElement('div'); t.style.cssText = 'font-weight:700;color:#0F2A44;font-size:15px'; t.textContent = (k + 1) + '. ' + q[1];
+    var a = document.createElement('div'); a.style.cssText = 'white-space:pre-wrap;font-size:15px;color:' + (ans.a[k] ? '#1d2733' : '#9aa7b5');
+    a.textContent = ans.a[k] || '(skipped — tap to answer)';
+    d.appendChild(t); d.appendChild(a); d.onclick = function(){ show(k); }; L.appendChild(d);
+  });
+  $('review').classList.remove('hide'); window.scrollTo(0, 0);
+}
+
+/* ---- voice ---- */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, on = false, base = '';
+function stopMic(){ if (rec && on) { try { rec.stop(); } catch(e){} } on = false; $('mic').classList.remove('on'); $('mic').textContent = '🎤 Talk'; }
+$('mic').onclick = function(){
+  if (!SR) { $('status').textContent = 'Voice typing isn’t available in this browser. Tap the box and use the microphone key on your phone’s keyboard instead.'; $('ans').focus(); return; }
+  if (on) { stopMic(); $('status').textContent = 'Got it. Fix any words in the box, then tap Next.'; return; }
+  rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+  base = $('ans').value ? $('ans').value.replace(/\s*$/, ' ') : '';
+  rec.onresult = function(e){
+    var fin = '', tmp = '';
+    for (var k = 0; k < e.results.length; k++) { var r = e.results[k]; if (r.isFinal) fin += r[0].transcript; else tmp += r[0].transcript; }
+    $('ans').value = base + fin + tmp;
+    if (fin) { ans.a[i] = (base + fin).trim(); save(); }
+  };
+  rec.onerror = function(e){ $('status').textContent = e.error === 'not-allowed' ? 'Please allow the microphone, then tap Talk again.' : 'Mic hiccup — tap Talk to keep going.'; stopMic(); };
+  rec.onend = function(){ if (on) { base = $('ans').value.replace(/\s*$/, ' '); try { rec.start(); } catch(e){ stopMic(); } } };
+  try { rec.start(); on = true; $('mic').classList.add('on'); $('mic').textContent = '⏹ Done talking'; $('status').textContent = 'Listening… talk naturally. Tap again when you’re done.'; }
+  catch(e){ $('status').textContent = 'Couldn’t start the mic. You can type instead.'; }
+};
+$('ans').addEventListener('input', function(){ ans.a[i] = $('ans').value; save(); });
+
+$('start').onclick = function(){ show(ans.i || 0); };
+$('next').onclick = function(){ show(i + 1); };
+$('back').onclick = function(){ show(Math.max(0, i - 1)); };
+$('skip').onclick = function(){ $('ans').value = ans.a[i] || ''; show(i + 1); };
+if (ans.a.some(function(x){ return x; })) { $('start').textContent = 'Pick up where I left off'; }
+
+$('send').onclick = function(){
+  var btn = $('send'); btn.disabled = true; btn.textContent = 'Sending…';
+  var items = QS.map(function(q, k){ return { q: q[1], a: (ans.a[k] || '').trim() }; });
+  var fd = new URLSearchParams();
+  fd.append('form', 'about'); fd.append('final', 'yes'); fd.append('answers', JSON.stringify(items));
+  fd.append('company_site', $('company_site').value); fd.append('_origin', location.origin);
+  fetch(ENDPOINT, { method: 'POST', mode: 'no-cors', body: fd }).then(function(){
+    $('review').classList.add('hide'); $('thanks').classList.remove('hide'); $('prog').style.width = '100%';
+    ans.sent = new Date().toISOString(); save(); window.scrollTo(0, 0);
+  }).catch(function(){
+    btn.disabled = false; btn.textContent = 'Send my answers';
+    $('sstatus').textContent = 'That didn’t go through — check your signal and tap Send again. Your answers are still saved on this phone.';
+  });
+};
+</script>
+<!-- Cloudflare Web Analytics --><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "58d539f11ece436da2c2a887479d7c37"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>

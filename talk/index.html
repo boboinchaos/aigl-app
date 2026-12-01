@@ -128,7 +128,7 @@ orb.addEventListener("click", async () => {
       firstMessage: MODE === "onboarding"
         ? (RESUME ? `Welcome back${NAME ? " " + NAME : ""}, it's Scout. Let's pick up right where we left off.` : `Hey${NAME ? " " + NAME : ""}, I'm Scout. For the next twenty or thirty minutes I'm going to ask you some questions so we can put together your About Me. I'll remember everything, so just talk like we're hanging out. Ready?`)
         : (RESUME ? "Welcome back, it's Scout. Let's pick up right where we left off." : "Hey, I'm Scout, AIGL's AI interviewer. Just so you know up front, I'm an AI, and that's actually a good thing here: I remember every word you say, I'll never rush you, and nothing you tell me is judged. You can go back and change anything at any time, and at the end I'll read back what I heard so we get it exactly right. This is transcribed so an AIGL Guru can put together your plan. Sound good?"),
-      voice: MODE === "onboarding" ? { provider: "11labs", voiceId: "cjVigY5qzO86Huf0OWal", stability: 0.6, similarityBoost: 0.75, style: 0 } : { provider: "11labs", voiceId: "nPczCjzI2devNBz1zQrb" },
+      voice: MODE === "onboarding" ? { provider: "11labs", voiceId: "cjVigY5qzO86Huf0OWal" } : { provider: "11labs", voiceId: "nPczCjzI2devNBz1zQrb" },
       maxDurationSeconds: 2700
     });
   } catch (e) { status.textContent = "Couldn't start. Check that your microphone is allowed, then tap again."; orb.textContent = "Tap to start"; starting = false; }

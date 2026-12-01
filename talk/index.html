@@ -107,7 +107,7 @@ const utm = {}; ["utm_source","utm_medium","utm_campaign","utm_content","from"].
 const GRD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwAwEvmP5wqKGLHl4mW20TdVyyzbAQ74o1WL6ixQGmXFrnpLpIi7SmG3W9-LOTkEmbH/exec";
 function saveClient(done) {
   if (CLIENT !== "grd" || !done || !lines.length) return;
-  const fd = new FormData(); fd.append("form", "about"); fd.append("final", "yes");
+  const fd = new FormData(); fd.append("form", "about"); fd.append("final", q.get("test") ? "no" : "yes");
   fd.append("answers", JSON.stringify([{ q: "Scout interview transcript", a: lines.map(l => (l.role === "agent" ? "Scout: " : (NAME || "Paul") + ": ") + l.text).join("\n") }]));
   fetch(GRD_ENDPOINT, { method: "POST", mode: "no-cors", keepalive: true, body: fd }).catch(() => {});
 }

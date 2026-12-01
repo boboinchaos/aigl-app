@@ -1,3 +1,335 @@
+<script>
+/* GRD Owner App - Money: priced estimates, invoices, QuickBooks settings (built by Skin, the AIGL app agent).
+   Not the same as "Estimate appointments" on Today (site visits booked by Paula). */
+var DEVS = null, DEV_RM = '', SETUPL = null, SUP_CONFIRM = false, M_FILTER = 'Estimates', EDIT = null, CUR = null, SENDP = null, SEND_CONFIRM = false, QBO_URL = '', DISC_CONFIRM = false;
+var SECTIONS = ['Demo', 'Framing', 'Rough-in', 'Plumbing', 'Electrical', 'Drywall', 'Tile', 'Finish', 'Cleanup'];
+var UNITS = ['ea', 'hr', 'day', 'sq ft', 'ln ft', 'lot', 'job', 'room'];
+function M() { return DATA.money || { estimates: [], invoices: [], items: [], summary: {}, qbo: {} }; }
+function mny(n) { var v = Number(n) || 0; return '$' + v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+function ymdLocal(dt) { var x = dt ? new Date(dt) : new Date(); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+function addDays(n) { var x = new Date(); x.setDate(x.getDate() + n); return ymdLocal(x); }
+function pillCls(s) { return String(s || '').replace(/ /g, '-'); }
+function moneyFail(r) { if (r && r.error) { if (!handleAuthError(r.error)) toast(r.error, 3800); return true; } return false; }
+function netFail() { toast('No signal? Not saved. Try again.', 3500); }
+
+// ---------- Today pieces ----------
+function renderMoneyToday() {
+  var s = M().summary || {};
+  $('today-money').innerHTML = '<button class="card moneycard" data-go="money"><div class="mrow"><div><b>This month</b><div class="mbig">' + mny(s.collected) + ' <span>collected</span></div>'
+    + '<div class="msub">' + (s.unpaidCount || 0) + ' unpaid (' + mny(s.unpaidAmount) + ')' + (s.collectedSource === 'QuickBooks' ? ' · from QuickBooks' : '') + '</div></div><span class="mgo">›</span></div></button>';
+}
+
+// ---------- Money list ----------
+function renderMoney() {
+  var m = M(), s = m.summary || {};
+  $('money-test').innerHTML = m.test ? '<div class="banner"><b>TEST MODE:</b> every customer email goes to ' + esc(m.test) + ' instead, marked [TEST]. Jason turns this off before go-live.</div>' : '';
+  $('money-sum').innerHTML = kpi(mny(s.collected), 'Collected this month', 'g') + kpi(mny(s.unpaidAmount), (s.unpaidCount || 0) + ' unpaid invoice' + (s.unpaidCount === 1 ? '' : 's'), 'r') + kpi(mny(s.wonAmount), 'Jobs won this month (' + (s.wonCount || 0) + ')', 'g') + kpi(m.qbo && m.qbo.connected ? 'On' : 'Off', 'QuickBooks', 's');
+  $('money-filters').innerHTML = ['Estimates', 'Invoices'].map(function (c) { return '<button class="chip' + (c === M_FILTER ? ' on' : '') + '" data-mf="' + c + '">' + c + '</button>'; }).join('');
+  var isInv = M_FILTER === 'Invoices', L = isInv ? m.invoices : m.estimates;
+  $('money-list').innerHTML = L.length ? L.map(function (r) {
+    var id = isInv ? r['Invoice ID'] : r['Estimate ID'];
+    return '<button class="doccard" data-doc="' + (isInv ? 'invoice' : 'estimate') + ':' + esc(id) + '"><div class="top2"><b>' + esc(r['Customer']) + '</b><span class="pill ' + pillCls(r['Status']) + '">' + esc(r['Status']) + '</span></div>'
+      + '<div class="dmeta">' + esc(id) + (r['Job type'] ? ' · ' + esc(r['Job type']) : '') + (isInv && r['Kind'] && r['Kind'] !== 'Full' ? ' · ' + esc(r['Kind']) : '') + ' · ' + fmtD(r['Sent date'] || r['Created']) + '</div>'
+      + '<div class="damt">' + mny(r['Total']) + (isInv && Number(r['Balance']) > 0 && r['Status'] !== 'Draft' ? ' <span>' + mny(r['Balance']) + ' due</span>' : '') + '</div></button>';
+  }).join('') : '<div class="card" style="color:var(--muted)">No ' + M_FILTER.toLowerCase() + ' yet. Tap New ' + (isInv ? 'invoice' : 'estimate') + ' to start.</div>';
+}
+
+// ---------- Detail ----------
+function openDoc(kind, id) {
+  overlay('<div class="spin"></div>');
+  call('getDoc', kind, id).then(function (r) { overlay(null); if (moneyFail(r)) return; CUR = r; go('doc'); drawDoc(); }).catch(function () { overlay(null); netFail(); });
+}
+function drawDoc() {
+  var d = CUR.doc, isInv = CUR.kind === 'invoice', id = isInv ? d['Invoice ID'] : d['Estimate ID'], st = d['Status'], q = M().qbo || {};
+  var h = '<div class="apt"><span class="pill ' + pillCls(st) + '">' + esc(st) + '</span> <span>' + (isInv ? 'Invoice' : 'Estimate') + ' ' + esc(id) + (isInv && d['Kind'] ? ' · ' + esc(d['Kind']) : '') + '</span></div>'
+    + '<h1 class="aptitle">' + esc(d['Customer']) + '</h1><div class="apmeta">' + esc([d['Job type'], d['Address'], d['Phone'], d['Email']].filter(Boolean).join(' · ')) + '</div>'
+    + '<div class="card"><table class="ltab">' + CUR.lines.map(function (l) { return '<tr><td>' + (l['Section'] ? '<small>' + esc(l['Section']) + '</small><br>' : '') + esc(l['Description']) + '<br><small>' + esc(l['Qty']) + ' ' + esc(l['Unit']) + ' × ' + mny(l['Rate']) + '</small></td><td class="n">' + mny(l['Amount']) + '</td></tr>'; }).join('')
+    + (Number(d['Discount']) > 0 ? '<tr><td>Discount</td><td class="n">-' + mny(d['Discount']) + '</td></tr>' : '') + (Number(d['Tax']) > 0 ? '<tr><td>Sales tax (' + esc(d['Tax rate %']) + '%)</td><td class="n">' + mny(d['Tax']) + '</td></tr>' : '')
+    + '<tr class="gt"><td>Total</td><td class="n">' + mny(d['Total']) + '</td></tr>' + (isInv && Number(d['Amount paid']) > 0 ? '<tr><td>Paid</td><td class="n">-' + mny(d['Amount paid']) + '</td></tr><tr class="gt"><td>Balance</td><td class="n">' + mny(d['Balance']) + '</td></tr>' : '') + '</table></div>'
+    + '<div class="apmeta">' + [d['Photo IDs'] ? String(d['Photo IDs']).split(',').length + ' photo(s) attached' : '', d['Sent date'] ? 'Sent ' + fmtDT(d['Sent date']) + ' to ' + esc(d['Sent to']) + (d['Sent via'] ? ' by ' + esc(d['Sent via']) : '') : '', isInv ? 'Due ' + fmtD(d['Due date']) : 'Good until ' + fmtD(d['Valid until']), d['QBO estimate ID'] || d['QBO invoice ID'] ? 'In QuickBooks' : ''].filter(Boolean).join(' · ') + '</div>'
+    + (d['PDF link'] ? '<a class="btn ghost" href="' + esc(d['PDF link']) + '" target="_blank" rel="noopener" style="margin:8px 0">Open the PDF ↗</a>' : '')
+    + (isInv && d['QBO pay link'] ? '<a class="btn ghost" href="' + esc(d['QBO pay link']) + '" target="_blank" rel="noopener" style="margin:8px 0">Customer pay link ↗</a>' : '');
+  var a = [];
+  if (st === 'Draft') { a.push('<button class="btn ghost" data-medit="1">Edit</button>'); a.push('<button class="btn red" data-mprev="1">Preview &amp; send</button>'); }
+  if (!isInv && st === 'Sent') { a.push('<button class="btn ok" data-mstat="Accepted">Customer said YES</button>'); a.push('<button class="btn ghost" data-mstat="Declined">Customer said no</button>'); a.push('<button class="btn ghost" data-mprev="1" style="grid-column:1/-1">Send again</button>'); }
+  if (!isInv && st === 'Accepted') {
+    a.push('<div class="conv" style="grid-column:1/-1"><b>Convert to invoice</b><div class="seg" id="conv-kind" style="grid-template-columns:repeat(4,1fr);margin:8px 0">' + ['Full', 'Deposit', 'Progress', 'Final'].map(function (k, i) { return '<button data-ck="' + k + '"' + (i === 0 ? ' class="on"' : '') + '>' + k + '</button>'; }).join('') + '</div>'
+      + '<div id="conv-amt" class="row2 hide"><input class="input" id="conv-pct" inputmode="decimal" placeholder="Percent (e.g. 30)"><input class="input" id="conv-dol" inputmode="decimal" placeholder="or $ amount"></div>'
+      + '<button class="btn red" data-mconv="1" style="margin-top:8px">Make the invoice</button></div>');
+  }
+  if (isInv && (st === 'Sent' || st === 'Partially paid')) {
+    if (!(d['QBO invoice ID'] && q.connected)) a.push('<button class="btn ok" data-mpaid="1">Mark paid</button>');
+    a.push('<button class="btn ghost" data-mprev="1">Send again</button>');
+    if (!(Number(d['Amount paid']) > 0)) a.push('<button class="btn ghost" data-mvoid="1" style="grid-column:1/-1">Void this invoice</button>');
+  }
+  if (!isInv && d['Invoice IDs']) h += '<div class="apmeta">Invoices: ' + String(d['Invoice IDs']).split(',').map(function (x) { return '<a href="#" data-doc="invoice:' + esc(x) + '">' + esc(x) + '</a>'; }).join(', ') + '</div>';
+  if (isInv && d['Estimate ID']) h += '<div class="apmeta">From estimate <a href="#" data-doc="estimate:' + esc(d['Estimate ID']) + '">' + esc(d['Estimate ID']) + '</a></div>';
+  $('doc-body').innerHTML = h + '<div class="docacts">' + a.join('') + '</div>';
+}
+
+// ---------- Editor ----------
+function blankEdit(kind) {
+  return { kind: kind, id: '', leadId: '', customer: '', phone: '', email: '', address: '', jobType: '', scope: '', exclusions: '', notes: '',
+    terms: '', validUntil: addDays(30), dueDate: addDays(14), taxRate: 0, discount: 0, photoIds: [], lines: [{ section: '', description: '', qty: 1, unit: '', rate: '' }], invoiceKind: 'Full', estimateId: '' };
+}
+function newDoc(kind, leadId) {
+  EDIT = blankEdit(kind);
+  if (leadId) pickLead(leadId);
+  EDIT.terms = kind === 'invoice' ? 'Payment due by the due date above. Thank you for choosing GRD Construction.' : 'Prices cover the work described above. Any change to the scope, or hidden conditions found once work starts, will be priced and approved by you before we do it. Payment schedule as agreed in writing before work begins.';
+  EDREC.clear(); go('edit'); drawEdit();
+}
+function editCur() {
+  var d = CUR.doc, inv = CUR.kind === 'invoice';
+  EDIT = { kind: CUR.kind, id: inv ? d['Invoice ID'] : d['Estimate ID'], leadId: d['Lead ID'] || '', customer: d['Customer'] || '', phone: d['Phone'] || '', email: d['Email'] || '', address: d['Address'] || '', jobType: d['Job type'] || '',
+    scope: d['Scope'] || '', exclusions: d['Exclusions'] || '', notes: d['Notes'] || '', terms: d['Terms'] || '', validUntil: d['Valid until'] ? ymdLocal(d['Valid until']) : addDays(30), dueDate: d['Due date'] ? ymdLocal(d['Due date']) : addDays(14),
+    taxRate: d['Tax rate %'] || 0, discount: d['Discount'] || 0, photoIds: String(d['Photo IDs'] || '').split(',').filter(String), invoiceKind: d['Kind'] || 'Full', estimateId: d['Estimate ID'] || '',
+    lines: CUR.lines.map(function (l) { return { section: l['Section'], description: l['Description'], qty: l['Qty'], unit: l['Unit'], rate: l['Rate'], itemId: l['Item ID'] }; }) };
+  EDREC.clear(); go('edit'); drawEdit();
+}
+function pickLead(id) {
+  var r = (DATA.leads || []).filter(function (x) { return x['Lead ID'] === id; })[0]; if (!r) return;
+  EDIT.leadId = id; EDIT.customer = r['Name'] || ''; EDIT.phone = r['Phone'] || ''; EDIT.email = r['Email'] || ''; EDIT.address = r['Town / address'] || ''; EDIT.jobType = r['Project type'] || '';
+  if (!EDIT.scope && r['Details']) EDIT.scope = r['Details'];
+}
+function fld(label, f, opts) {
+  opts = opts || {};
+  var v = EDIT[f] == null ? '' : EDIT[f];
+  var inp = opts.area ? '<textarea class="input" data-ef="' + f + '" rows="' + (opts.rows || 3) + '" placeholder="' + esc(opts.ph || '') + '">' + esc(v) + '</textarea>'
+    : '<input class="input" data-ef="' + f + '" value="' + esc(v) + '" type="' + (opts.type || 'text') + '"' + (opts.mode ? ' inputmode="' + opts.mode + '"' : '') + ' placeholder="' + esc(opts.ph || '') + '">';
+  return '<label class="lab">' + label + '</label>' + inp;
+}
+function lineHtml(l, i) {
+  return '<div class="line" data-li="' + i + '"><div class="lhead"><input class="input sm" list="dl-sec" data-lf="section" value="' + esc(l.section || '') + '" placeholder="Section (optional)"><button class="x3" data-ldel="' + i + '" aria-label="Remove line">×</button></div>'
+    + '<textarea class="input" data-lf="description" rows="2" placeholder="What you\'ll do">' + esc(l.description || '') + '</textarea>'
+    + '<div class="lgrid"><div><small>Qty</small><input class="input" data-lf="qty" inputmode="decimal" value="' + esc(l.qty) + '"></div><div><small>Unit</small><input class="input" list="dl-unit" data-lf="unit" value="' + esc(l.unit || '') + '"></div>'
+    + '<div><small>Rate $</small><input class="input" data-lf="rate" inputmode="decimal" value="' + esc(l.rate) + '" placeholder="your price"></div><div><small>Amount</small><div class="lamt" id="lamt-' + i + '">' + mny((Number(l.qty === '' ? 1 : l.qty) || 0) * (Number(l.rate) || 0)) + '</div></div></div>'
+    + '<button class="linkbtn" data-lsave="' + i + '">Save to my items</button></div>';
+}
+function photoTiles() {
+  var P = (DATA.photos || []).filter(function (p) { return p['File ID'] || p.thumb; }).slice(0, 30);
+  if (!P.length && !EDIT.photoIds.length) return '<div class="apmeta">No job photos yet. Snap one below.</div>';
+  var seen = {}, tiles = [];
+  EDIT.photoIds.forEach(function (id) { seen[id] = 1; });
+  P.forEach(function (p) { seen[p['File ID']] = 1; });
+  Object.keys(seen).forEach(function (id) {
+    var p = P.filter(function (x) { return x['File ID'] === id; })[0] || { 'File ID': id, 'Job': 'New photo' };
+    var on = EDIT.photoIds.indexOf(id) > -1;
+    var src = p.thumb || ('https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w300');
+    tiles.push('<button class="ptile' + (on ? ' on' : '') + '" data-ph="' + esc(id) + '"><img src="' + esc(src) + '" alt="" onerror="this.style.display=\'none\'"><span>' + esc(p['Job'] || '') + (p['Phase'] ? ' · ' + esc(p['Phase']) : '') + '</span>' + (on ? '<i>✓</i>' : '') + '</button>');
+  });
+  return '<div class="ptiles">' + tiles.join('') + '</div>';
+}
+function drawEdit() {
+  var inv = EDIT.kind === 'invoice', items = M().items || [];
+  var leads = (DATA.leads || []).filter(function (r) { return ['Lost'].indexOf(r['Status']) < 0; });
+  $('edit-title').textContent = (EDIT.id ? 'Edit ' : 'New ') + (inv ? 'invoice' : 'estimate') + (EDIT.id ? ' ' + EDIT.id : '');
+  var h = '<label class="lab">Customer</label><select class="input" id="ed-lead"><option value="">' + (EDIT.leadId ? 'Change lead...' : 'Pick a lead, or type a new customer below') + '</option>'
+    + leads.map(function (r) { return '<option value="' + esc(r['Lead ID']) + '"' + (r['Lead ID'] === EDIT.leadId ? ' selected' : '') + '>' + esc(r['Name']) + ' · ' + esc(r['Project type'] || '') + '</option>'; }).join('') + '</select>'
+    + fld('Name', 'customer', { ph: 'Customer name' }) + '<div class="row2">' + '<div>' + fld('Phone', 'phone', { type: 'tel' }) + '</div><div>' + fld('Email', 'email', { type: 'email', ph: 'needed to send' }) + '</div></div>'
+    + fld('Address', 'address') + fld('Job', 'jobType', { ph: 'e.g. Walk-in shower conversion' })
+    + (inv ? '' : fld('Scope of work', 'scope', { area: true, ph: 'What the job includes, in plain words' }))
+    + '<h2 style="margin-top:22px">Line items</h2><div class="apmeta">You set every price. Voice and saved items only fill in the words.</div>'
+    + '<div id="ed-lines">' + EDIT.lines.map(lineHtml).join('') + '</div>'
+    + '<div class="row2"><button class="btn ghost" id="ed-addline">＋ Add a line</button><button class="btn ghost" id="ed-showitems">＋ From my items</button></div>'
+    + '<div id="ed-items" class="hide card" style="margin-top:8px">' + (items.length ? items.map(function (it) { return '<button class="chip" data-additem="' + esc(it['Item ID']) + '" style="margin:4px">' + esc(it['Name']) + (it['Rate'] !== '' && it['Rate'] != null ? ' · ' + mny(it['Rate']) + (it['Unit'] ? '/' + esc(it['Unit']) : '') : '') + '</button>'; }).join('') : 'No saved items yet. Use "Save to my items" on a line.') + '</div>'
+    + '<div class="row2" style="margin-top:6px"><div>' + fld('Discount $', 'discount', { mode: 'decimal' }) + '</div><div>' + fld('Sales tax %', 'taxRate', { mode: 'decimal', ph: '0 if none' }) + '</div></div>'
+    + '<div class="card totals" id="ed-totals"></div>'
+    + (inv ? '' : '<h2>Photos</h2><div class="apmeta">Tap to attach. They go on a "Project photos" page in the PDF (up to 8).</div><div id="ed-photos">' + photoTiles() + '</div>'
+      + '<input type="file" id="ed-snap" accept="image/*" capture="environment" class="hide"><button class="btn ghost" id="ed-snapbtn" style="margin-top:8px"><svg><use href="#i-cam"/></svg>Snap a new photo</button>')
+    + (inv ? '' : fld('Not included (exclusions)', 'exclusions', { area: true, rows: 2, ph: 'e.g. Plumbing fixtures supplied by owner' }))
+    + fld('Notes for the customer', 'notes', { area: true, rows: 2 }) + fld('Terms', 'terms', { area: true, rows: 3 })
+    + (inv ? fld('Due date', 'dueDate', { type: 'date' }) : fld('Good until', 'validUntil', { type: 'date' }))
+    + '<div class="row2" style="margin-top:16px"><button class="btn ghost" id="ed-save">Save draft</button><button class="btn red" id="ed-preview">Preview &amp; send</button></div>';
+  $('edit-body').innerHTML = h;
+  calcEdit();
+}
+function calcEdit() {
+  var sub = 0;
+  EDIT.lines.forEach(function (l, i) { var a = (Number(l.qty === '' ? 1 : l.qty) || 0) * (Number(l.rate) || 0); sub += a; var e = $('lamt-' + i); if (e) e.textContent = mny(a); });
+  var disc = Math.min(sub, Number(EDIT.discount) || 0), tax = (sub - disc) * (Number(EDIT.taxRate) || 0) / 100;
+  var missing = EDIT.lines.filter(function (l) { return l.description && (l.rate === '' || l.rate == null); }).length;
+  $('ed-totals').innerHTML = '<div class="trow"><span>Subtotal</span><b>' + mny(sub) + '</b></div>' + (disc ? '<div class="trow"><span>Discount</span><b>-' + mny(disc) + '</b></div>' : '') + (tax ? '<div class="trow"><span>Tax</span><b>' + mny(tax) + '</b></div>' : '')
+    + '<div class="trow gt"><span>Total</span><b>' + mny(sub - disc + tax) + '</b></div>' + (missing ? '<div class="warnline">' + missing + ' line' + (missing > 1 ? 's' : '') + ' still need a price.</div>' : '');
+}
+/** Voice-to-draft: splits what Paul said into line descriptions. No prices, no AI. */
+function linesFromText(t) {
+  return String(t || '').replace(/\b(and then|then|also|plus|next|after that)\b/gi, ',').split(/[,;.\n]+/)
+    .map(function (x) { return x.replace(/^\s*(and|um|uh|ok|okay|so)\s+/i, '').trim(); })
+    .filter(function (x) { return x.length > 2; })
+    .map(function (x) {
+      var it = (M().items || []).filter(function (i) { return x.toLowerCase().indexOf(String(i['Name']).toLowerCase()) > -1; })[0];
+      return { section: it ? it['Section'] || '' : '', description: x.charAt(0).toUpperCase() + x.slice(1), qty: 1, unit: it ? it['Unit'] || '' : '', rate: '' };
+    });
+}
+var EDREC = new Recorder({ btn: 'ed-ptt', icon: 'ed-ic', label: 'ed-label', timer: 'ed-timer', hint: 'ed-hint', text: 'ed-text', audio: 'ed-audio' },
+  'Tap to talk', 'Say the job like you would to a helper. Then tap "Make lines".',
+  'Tear out the old tub and surround, then install a walk-in tile shower with a curbless pan, also two grab bars, new vanity and faucet, plus haul off and final cleanup');
+function editPayload() { var o = JSON.parse(JSON.stringify(EDIT)); o.lines = o.lines.filter(function (l) { return String(l.description || '').trim() || Number(l.rate); }); return o; }
+function saveEdit(then) {
+  if (!String(EDIT.customer).trim()) { toast('Add the customer name first'); return; }
+  var b = $('ed-save'), p = $('ed-preview'); b.disabled = p.disabled = true;
+  call('saveDoc', editPayload()).then(function (r) {
+    if (moneyFail(r)) return;
+    DATA.money = r.money; EDIT.id = r.id; toast('Saved ' + r.id);
+    if (then) then(r.kind, r.id); else { openDoc(r.kind, r.id); }
+  }).catch(netFail).then(function () { if ($('ed-save')) { b.disabled = p.disabled = false; } });
+}
+
+// ---------- Preview & send ----------
+function openSend(kind, id) {
+  overlay('<div class="spin"></div><p>Making the PDF...</p>');
+  call('previewDoc', kind, id).then(function (r) { overlay(null); if (moneyFail(r)) return; SENDP = r; SENDP.kind = kind; SENDP.id = id; SEND_CONFIRM = false; go('send'); drawSend(); }).catch(function () { overlay(null); netFail(); });
+}
+function drawSend() {
+  var s = SENDP;
+  $('send-body').innerHTML = (s.test ? '<div class="banner"><b>TEST MODE:</b> this goes to ' + esc(s.test) + ', not the customer' + (s.realTo ? ' (' + esc(s.realTo) + ')' : '') + '.</div>' : '')
+    + '<div class="card"><div class="top2"><b>' + (s.kind === 'invoice' ? 'Invoice ' : 'Estimate ') + esc(s.id) + '</b><b>' + mny(s.total) + '</b></div><div class="apmeta">' + esc(s.doc['Customer']) + '</div>'
+    + '<a class="btn ghost" href="' + esc(s.pdfUrl) + '" target="_blank" rel="noopener" style="margin-top:8px">Look over the PDF first ↗</a></div>'
+    + (s.viaQbo ? '<div class="banner" style="background:#E8F5EE;color:#0F5132">This invoice goes out by <b>QuickBooks</b> email with a pay-online link (card or bank transfer into your account through QuickBooks Payments). The message below isn\'t used; QuickBooks uses its own invoice email.</div>' : '')
+    + '<label class="lab">Send to</label><input class="input" id="sd-to" type="email" value="' + esc(s.to) + '"' + (s.test ? ' disabled' : '') + '>'
+    + (s.viaQbo ? '' : '<label class="lab">Subject</label><input class="input" id="sd-subj" value="' + esc(s.subject) + '"><label class="lab">Message (from your Gmail, the PDF is attached)</label><textarea class="input" id="sd-msg" rows="9">' + esc(s.message) + '</textarea>')
+    + '<button class="btn red huge" id="sd-send" style="margin-top:14px"><svg><use href="#i-send"/></svg>' + (s.viaQbo ? 'Send through QuickBooks' : 'Send to customer') + '</button>'
+    + '<div class="hint" style="margin-top:8px">Nothing goes out until you tap Send twice (tap, then confirm).</div>';
+}
+function sendTap() {
+  var b = $('sd-send');
+  if (!SEND_CONFIRM) { SEND_CONFIRM = true; b.classList.add('confirm'); b.lastChild.textContent = 'Tap again to send to ' + ($('sd-to').value || 'customer'); setTimeout(function () { if (SEND_CONFIRM && $('sd-send')) { SEND_CONFIRM = false; drawSend(); } }, 4000); return; }
+  SEND_CONFIRM = false; b.disabled = true; b.lastChild.textContent = 'Sending...';
+  call('sendDoc', { kind: SENDP.kind, id: SENDP.id, to: $('sd-to').value, subject: $('sd-subj') ? $('sd-subj').value : '', message: $('sd-msg') ? $('sd-msg').value : '', confirm: true }).then(function (r) {
+    if (moneyFail(r)) { drawSend(); return; }
+    DATA.money = r.money; vibrate([40, 60, 40]); toast('Sent to ' + r.to + (r.via === 'QuickBooks' ? ' by QuickBooks' : ''), 3500); openDoc(SENDP.kind, SENDP.id);
+  }).catch(function () { netFail(); drawSend(); });
+}
+
+// ---------- Settings (QuickBooks) ----------
+function renderSettings() {
+  var q = M().qbo || {}, items = M().items || [];
+  var h = '<div class="card"><h3><span class="logo" style="background:#2CA01C">qb</span>QuickBooks Online</h3>';
+  if (!q.configured) h += '<div class="nc"><b>Not set up yet</b><p>Jason sets up the QuickBooks connection first (it only works with QuickBooks <b>Online</b>). Estimates and invoices work without it.</p></div>';
+  else if (!q.connected) h += '<p>Connect once and your customers, estimates and invoices also go into QuickBooks. You sign in to Intuit yourself; we never see your password.</p>'
+    + (QBO_URL ? '<a class="btn red" href="' + esc(QBO_URL) + '" target="_blank" rel="noopener">Open Intuit sign-in ↗</a><div class="hint">Pick GRD\'s company, tap Connect, then come back and tap refresh.</div>' : '<button class="btn red" id="qb-connect">Connect QuickBooks</button>');
+  else h += '<p><span class="pill Paid">Connected</span> ' + esc(q.company || '') + (q.env === 'sandbox' ? ' <span class="tag warn">SANDBOX</span>' : '') + '</p><div class="apmeta">Last sync: ' + (q.lastSync ? fmtDT(q.lastSync) : 'not yet') + (q.lastError ? '<br><span style="color:var(--red)">' + esc(q.lastError) + '</span>' : '') + '</div>'
+    + '<label class="toggle"><input type="checkbox" id="qb-sendinv"' + (q.sendInvoices ? ' checked' : '') + '> Send invoices through QuickBooks (pay-online link). Turn on only if QuickBooks Payments is on for GRD.</label>'
+    + '<div class="row2" style="margin-top:10px"><button class="btn ghost" id="qb-sync">Sync now</button><button class="btn ghost" id="qb-disc">' + (DISC_CONFIRM ? 'Tap again to disconnect' : 'Disconnect') + '</button></div>';
+  h += '</div><div class="card"><h3>My items</h3><div class="apmeta">Your saved lines and prices. Add one from any estimate line ("Save to my items"); edit them on the Items tab of the Sheet.</div>'
+    + (items.length ? '<table class="ltab">' + items.map(function (i) { return '<tr><td>' + esc(i['Name']) + (i['Section'] ? ' <small>' + esc(i['Section']) + '</small>' : '') + '</td><td class="n">' + (i['Rate'] !== '' && i['Rate'] != null ? mny(i['Rate']) + (i['Unit'] ? '/' + esc(i['Unit']) : '') : '<small>no price yet</small>') + '</td></tr>'; }).join('') + '</table>' : '') + '</div>';
+  h += devicesCard();
+  var pv = DATA.privacy || {};
+  h += '<div class="card"><h3><span class="logo" style="background:#0E0E10">🔒</span>Privacy</h3>'
+    + '<div class="pvgrid"><div><b>AIGL (Jason) can see</b><ul><li>Counts and $ totals (no names)</li><li>Approvals, your requests and asks</li><li>Website photos (no job names)</li><li>Messages in your shared Chat space</li></ul></div>'
+    + '<div><b>Only you can see</b><ul><li>Customer names, phones, emails, addresses</li><li>Leads, Paula\'s call details</li><li>Estimates, invoices, QuickBooks</li><li>Appointments</li></ul></div></div>'
+    + '<div class="apmeta" style="margin-top:6px">Tip: keep house numbers, street signs and people out of website photos.</div>'
+    + '<h3 style="margin-top:14px">Support access</h3>'
+    + (pv.on ? '<p><span class="pill Waiting-on-Paul">ON</span> AIGL can open your full CRM sheet until <b>' + esc(fmtDT(pv.until)) + '</b>. It turns off by itself.</p><button class="btn ghost" id="sup-off">Turn off now</button>'
+      : '<p>Off. Turn it on only if Jason needs to fix something in your customer sheet. It lets AIGL in for 24 hours, logs it, then shuts off automatically.</p>'
+        + (pv.aiglEmail ? '<button class="btn ghost" id="sup-on">' + (SUP_CONFIRM ? 'Tap again: let AIGL in for 24 hours' : 'Turn on support access (24 hours)') + '</button>' : '<div class="apmeta">Not available until Jason finishes setup.</div>'))
+    + '</div>';
+  if (M().test) h += '<div class="banner"><b>TEST MODE is on.</b> Customer emails go to ' + esc(M().test) + '.</div>';
+  $('settings-body').innerHTML = h;
+}
+// ---------- Settings > Devices (sign-in) ----------
+function loadDevices() { call('listDevices').then(function (r) { if (moneyFail(r)) return; DEVS = r; renderSettings(); }).catch(function () {}); }
+function devicesCard() {
+  var h = '<div class="card"><h3><span class="logo" style="background:#0E0E10">📱</span>Devices</h3><div class="apmeta">Phones and computers that can open this app without signing in. Each one stays signed in for 180 days after its last use.</div>';
+  if (!DEVS) return h + '<div class="apmeta">Loading...</div></div>';
+  h += '<table class="ltab">' + DEVS.devices.map(function (d) {
+    return '<tr><td><b>' + esc(d.name) + '</b>' + (d.current ? ' <span class="tag">this phone</span>' : '') + '<br><small>Last used ' + esc(fmtDT(d.lastSeen)) + ' · added by ' + esc(d.how || '') + '</small></td>'
+      + '<td class="n"><button class="chip" data-devrm="' + esc(d.id) + '">' + (DEV_RM === d.id ? 'Tap again' : 'Remove') + '</button></td></tr>';
+  }).join('') + '</table>';
+  h += '<div class="row2" style="margin-top:10px"><input class="input" id="dev-name" placeholder="Name, e.g. Paul\'s iPad" maxlength="40"><button class="btn red" id="dev-add">＋ Add a device</button></div>';
+  if (SETUPL) h += '<div class="setupbox"><div id="qr"></div><div class="apmeta">Scan this with the new phone\'s camera, or send it the link. It works <b>once</b>, for 24 hours.</div>'
+    + '<input class="input" id="setup-url" readonly value="' + esc(SETUPL.url) + '"><button class="btn ghost" id="setup-copy" style="margin-top:8px">Copy link</button></div>';
+  h += '<h3 style="margin-top:16px">PIN</h3><div class="apmeta">' + (DEVS.pinSet ? 'A PIN is set.' : 'No PIN yet.') + ' The PIN is the backup if a phone loses its sign-in (new phone, cleared browser). 5 wrong tries locks it for 15 minutes.</div>'
+    + '<div class="row2" style="margin-top:8px"><input class="input" id="pin-new" type="password" inputmode="numeric" maxlength="6" placeholder="New 6-digit PIN"><button class="btn ghost" id="pin-save">' + (DEVS.pinSet ? 'Change PIN' : 'Set PIN') + '</button></div>'
+    + (homeLink() || PREVIEW ? '<button class="btn ghost" id="dev-guide" style="margin-top:10px">Add this phone to the home screen</button>' : '')
+    + (PREVIEW ? '<div class="row2" style="margin-top:10px"><button class="btn ghost" id="pv-pin">Preview: PIN screen</button><button class="btn ghost" id="pv-setup">Preview: setup screen</button></div>' : '')
+    + '</div>';
+  return h;
+}
+function drawQr() {
+  var el = $('qr'); if (!el || !SETUPL) return;
+  try { var q = qrcode(0, 'M'); q.addData(SETUPL.url); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2 }); }
+  catch (e) { el.innerHTML = '<div class="apmeta">(QR code needs a connection; use the link below.)</div>'; }
+}
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  var rm = t.closest('[data-devrm]');
+  if (rm) {
+    var id = rm.dataset.devrm;
+    if (DEV_RM !== id) { DEV_RM = id; renderSettings(); setTimeout(function () { if (DEV_RM === id) { DEV_RM = ''; renderSettings(); } }, 4000); return; }
+    DEV_RM = '';
+    var me = (DEVS.devices.filter(function (d) { return d.id === id; })[0] || {}).current;
+    return call('removeDevice', id).then(function (r) { if (moneyFail(r)) return; DEVS.devices = r.devices; toast('Device removed. It can\'t open the app anymore.'); if (me) { saveToken(''); location.reload(); } else renderSettings(); }).catch(netFail);
+  }
+  if (t.closest('#dev-add')) return call('newSetupLink', ($('dev-name').value || 'New phone').trim()).then(function (r) { if (moneyFail(r)) return; SETUPL = r; renderSettings(); drawQr(); }).catch(netFail);
+  if (t.closest('#setup-copy')) { var u = $('setup-url'); u.select(); try { navigator.clipboard.writeText(u.value).then(function () { toast('Link copied'); }, function () { document.execCommand('copy'); toast('Link copied'); }); } catch (x) { document.execCommand('copy'); toast('Link copied'); } return; }
+  if (t.closest('#pin-save')) { var p = $('pin-new').value.trim(); if (!/^\d{6}$/.test(p)) { toast('The PIN must be 6 digits'); return; } return call('setPin', p).then(function (r) { if (moneyFail(r)) return; DEVS.pinSet = true; renderSettings(); toast('PIN saved'); }).catch(netFail); }
+  if (t.closest('#dev-guide')) return homeGuide('');
+  if (t.closest('#pv-pin')) return pinScreen('Preview: this is what a phone without its sign-in sees.');
+  if (t.closest('#pv-setup')) return homeGuide('Paul\'s phone (preview)');
+});
+
+function qbCall(fn, arg, msg) {
+  return call.apply(null, [fn].concat(arg === undefined ? [] : [arg])).then(function (r) {
+    if (r && r.qbo) DATA.money.qbo = r.qbo; if (r && r.money) DATA.money = r.money;
+    if (r && r.error) toast(r.error, 4000); else if (msg) toast(msg);
+    renderSettings(); renderMoney(); renderMoneyToday();
+  }).catch(netFail);
+}
+
+// ---------- events ----------
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  var mf = t.closest('[data-mf]'); if (mf) { M_FILTER = mf.dataset.mf; return renderMoney(); }
+  var dc = t.closest('[data-doc]'); if (dc) { e.preventDefault(); var p = dc.dataset.doc.split(':'); return openDoc(p[0], p.slice(1).join(':')); }
+  if (t.closest('#m-newest')) return newDoc('estimate');
+  if (t.closest('#m-newinv')) return newDoc('invoice');
+  var el = t.closest('[data-estlead]'); if (el) return newDoc('estimate', el.dataset.estlead);
+  if (t.closest('[data-medit]')) return editCur();
+  if (t.closest('[data-mprev]')) return openSend(CUR.kind, CUR.kind === 'invoice' ? CUR.doc['Invoice ID'] : CUR.doc['Estimate ID']);
+  var ms = t.closest('[data-mstat]'); if (ms) return call('setEstimateStatus', CUR.doc['Estimate ID'], ms.dataset.mstat).then(function (r) { if (moneyFail(r)) return; DATA.money = r.money; DATA.leads = r.leads; render(); toast(ms.dataset.mstat === 'Accepted' ? 'Nice! Marked won' + (CUR.doc['Lead ID'] ? ' on the lead too.' : '.') : 'Marked declined.'); openDoc('estimate', CUR.doc['Estimate ID']); }).catch(netFail);
+  var ck = t.closest('[data-ck]'); if (ck) { document.querySelectorAll('#conv-kind button').forEach(function (b) { b.classList.toggle('on', b === ck); }); $('conv-amt').classList.toggle('hide', !(ck.dataset.ck === 'Deposit' || ck.dataset.ck === 'Progress')); return; }
+  if (t.closest('[data-mconv]')) { var k = document.querySelector('#conv-kind .on').dataset.ck; return call('convertToInvoice', { estimateId: CUR.doc['Estimate ID'], kind: k, percent: $('conv-pct') ? $('conv-pct').value : '', amount: $('conv-dol') ? $('conv-dol').value : '' }).then(function (r) { if (moneyFail(r)) return; DATA.money = r.money; toast('Invoice ' + r.id + ' ready. Check it, then send.'); openDoc('invoice', r.id); }).catch(netFail); }
+  if (t.closest('[data-mpaid]')) { return call('markInvoicePaid', CUR.doc['Invoice ID'], '').then(function (r) { if (moneyFail(r)) return; DATA.money = r.money; renderMoneyToday(); toast('Marked paid.'); openDoc('invoice', CUR.doc['Invoice ID']); }).catch(netFail); }
+  if (t.closest('[data-mvoid]')) return call('voidInvoice', CUR.doc['Invoice ID']).then(function (r) { if (moneyFail(r)) return; DATA.money = r.money; toast('Invoice voided.'); openDoc('invoice', CUR.doc['Invoice ID']); }).catch(netFail);
+  // editor
+  if (t.closest('#ed-addline')) { EDIT.lines.push({ section: '', description: '', qty: 1, unit: '', rate: '' }); drawEdit(); return; }
+  if (t.closest('#ed-showitems')) return $('ed-items').classList.toggle('hide');
+  var ai = t.closest('[data-additem]'); if (ai) { var it = (M().items || []).filter(function (x) { return x['Item ID'] === ai.dataset.additem; })[0]; if (it) { if (EDIT.lines.length === 1 && !EDIT.lines[0].description && !EDIT.lines[0].rate) EDIT.lines = []; EDIT.lines.push({ section: it['Section'] || '', description: it['Description'] || it['Name'], qty: 1, unit: it['Unit'] || '', rate: it['Rate'] === '' || it['Rate'] == null ? '' : it['Rate'], itemId: it['Item ID'] }); drawEdit(); toast('Added ' + it['Name']); } return; }
+  var ld = t.closest('[data-ldel]'); if (ld) { EDIT.lines.splice(Number(ld.dataset.ldel), 1); if (!EDIT.lines.length) EDIT.lines.push({ section: '', description: '', qty: 1, unit: '', rate: '' }); drawEdit(); return; }
+  var ls = t.closest('[data-lsave]'); if (ls) { var l = EDIT.lines[Number(ls.dataset.lsave)]; if (!l.description) { toast('Write the line first'); return; } return call('saveItem', { name: String(l.description).slice(0, 80), description: l.description, unit: l.unit, rate: l.rate, section: l.section }).then(function (r) { if (moneyFail(r)) return; DATA.money = r.money; toast('Saved to your items'); }).catch(netFail); }
+  var ph = t.closest('[data-ph]'); if (ph) { var id = ph.dataset.ph, i = EDIT.photoIds.indexOf(id); if (i > -1) EDIT.photoIds.splice(i, 1); else if (EDIT.photoIds.length < 8) EDIT.photoIds.push(id); else toast('8 photos max'); $('ed-photos').innerHTML = photoTiles(); return; }
+  if (t.closest('#ed-snapbtn')) return $('ed-snap').click();
+  if (t.closest('#ed-ptt')) return EDREC.toggle();
+  if (t.closest('#ed-make')) { var nl = linesFromText($('ed-text').value); if (!nl.length) { toast('Say or type the job first'); return; } if (EDIT.lines.length === 1 && !EDIT.lines[0].description) EDIT.lines = []; EDIT.lines = EDIT.lines.concat(nl); EDREC.clear(); drawEdit(); toast(nl.length + ' lines added. Now put in your prices.', 3200); return; }
+  if (t.closest('#ed-save')) return saveEdit();
+  if (t.closest('#ed-preview')) { var miss = EDIT.lines.filter(function (l) { return String(l.description || '').trim() && (l.rate === '' || l.rate == null); }).length; if (miss) { toast('Put your price on every line first (use 0 for no charge).', 3500); return; } return saveEdit(function (k, id) { openSend(k, id); }); }
+  if (t.closest('#sd-send')) return sendTap();
+  // settings
+  if (t.closest('#sup-on')) { if (!SUP_CONFIRM) { SUP_CONFIRM = true; renderSettings(); setTimeout(function () { SUP_CONFIRM = false; renderSettings(); }, 4000); return; } SUP_CONFIRM = false;
+    return call('supportAccess', true).then(function (r) { if (moneyFail(r)) return; DATA.privacy = r.support; renderSettings(); toast('Support access on for 24 hours'); }).catch(netFail); }
+  if (t.closest('#sup-off')) return call('supportAccess', false).then(function (r) { if (moneyFail(r)) return; DATA.privacy = r.support; renderSettings(); toast('Support access is off'); }).catch(netFail);
+  if (t.closest('#qb-connect')) return call('qboConnectUrl').then(function (r) { if (moneyFail(r)) return; QBO_URL = r.url; renderSettings(); }).catch(netFail);
+  if (t.closest('#qb-sync')) return qbCall('qboSyncNow', undefined, 'Synced with QuickBooks');
+  if (t.closest('#qb-disc')) { if (!DISC_CONFIRM) { DISC_CONFIRM = true; renderSettings(); setTimeout(function () { DISC_CONFIRM = false; renderSettings(); }, 4000); return; } DISC_CONFIRM = false; QBO_URL = ''; return qbCall('qboDisconnect', undefined, 'QuickBooks disconnected'); }
+});
+document.addEventListener('input', function (e) {
+  if (!EDIT) return;
+  var f = e.target.dataset && e.target.dataset.ef; if (f) { EDIT[f] = e.target.value; if (f === 'discount' || f === 'taxRate') calcEdit(); return; }
+  var lf = e.target.dataset && e.target.dataset.lf; if (lf) { var li = e.target.closest('[data-li]'); EDIT.lines[Number(li.dataset.li)][lf] = e.target.value; calcEdit(); }
+});
+document.addEventListener('change', function (e) {
+  if (e.target.id === 'ed-lead' && e.target.value) { pickLead(e.target.value); drawEdit(); return; }
+  if (e.target.id === 'qb-sendinv') return qbCall('qboSetSendInvoices', e.target.checked, e.target.checked ? 'Invoices will go through QuickBooks' : 'Invoices will go from your Gmail');
+  if (e.target.id === 'ed-snap' && e.target.files && e.target.files[0]) {
+    var f = e.target.files[0]; e.target.value = '';
+    toast('Uploading photo...');
+    shrink(f, 2400, 0.85).then(function (u) { return call('uploadPhoto', { job: (EDIT.customer + ' ' + (EDIT.jobType || '')).trim() || 'Estimate photos', phase: 'before', dataUrl: u, note: 'For estimate', index: 1 }); })
+      .then(function (r) { if (moneyFail(r)) return; DATA.photos = [{ 'Uploaded': new Date().toISOString(), 'Job': r.job, 'Phase': r.phase, 'Photo link': r.url, 'File ID': r.fileId, thumb: r.thumb }].concat(DATA.photos || []); EDIT.photoIds.push(r.fileId); $('ed-photos').innerHTML = photoTiles(); toast('Photo added'); })
+      .catch(netFail);
+  }
+});
+</script>
 
 <script>
 /* GRD Owner App - Messages: Paul + Jason's Google Chat space ("GRD Leads & Updates") inside the app.

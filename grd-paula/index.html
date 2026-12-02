@@ -80,17 +80,20 @@ orb.onclick = async () => {
   catch (e) { orb.textContent = "Tap to talk"; $("status").textContent = "Couldn't connect. Check your signal and tap again."; }
 };
 vapi.on("call-start", () => {
+  hangSoon = false; clearTimeout(hangT);
   live = true; orb.classList.add("live"); orb.textContent = "Listening"; $("end").style.display = "block";
   $("status").textContent = "Talk normally. Tap End when you're done.";
   try { vapi.send({ type: "add-message", message: { role: "system", content: prompt() }, triggerResponseEnabled: false }); } catch (x) {}
 });
 vapi.on("speech-start", () => { orb.classList.add("talk"); orb.textContent = "Paula"; });
-vapi.on("speech-end", () => { orb.classList.remove("talk"); if (live) orb.textContent = "Listening"; });
+vapi.on("speech-end", () => { orb.classList.remove("talk"); if (live) orb.textContent = "Listening"; if (hangSoon) { clearTimeout(hangT); hangT = setTimeout(hangUp, 900); } });
+let hangSoon = false, hangT = null;
+function hangUp() { hangSoon = false; try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); }
 vapi.on("message", (m) => {
   if (!(m && m.type === "transcript" && m.transcriptType === "final" && m.transcript)) return;
   const who = m.role === "assistant" ? "Paula" : "Paul";
   lines.push(who + ": " + m.transcript); 
-  if (who === "Paula") { calLine(m.transcript); if (/\bbye\b[.!]?\s*(paul[.!]?)?\s*$/i.test(m.transcript)) setTimeout(() => { try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); }, 1500); }
+  if (who === "Paula") { calLine(m.transcript); if (/\b(bye|goodbye|have a good (one|day|night|evening)|take care|talk (to you )?(soon|later))\b/i.test(m.transcript)) { hangSoon = true; clearTimeout(hangT); hangT = setTimeout(hangUp, 7000); } }
 });
 function ended() {
   if (!live) return; live = false; lastAdded = null; lastCard = null;

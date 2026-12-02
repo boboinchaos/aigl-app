@@ -333,7 +333,7 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
       <button class="tile" data-go="photos"><span class="ic">📷</span><div>Add job photos<small>Before, during and after, every job</small></div></button>
       <a class="tile paula-link" href="#" style="text-decoration:none"><span class="ic">🎙️</span><div>Talk to Paula<small>Add to your calendar or tell us anything</small></div></a>
       <button class="tile" data-go="cal"><span class="ic">📅</span><div>My calendar<small>What's coming up</small></div></button>
-      <button class="tile" data-go="rev"><span class="ic">⭐</span><div>Ask for a review<small>After every job, plus past customers</small></div></button>
+      <button class="tile" id="rv-tile"><span class="ic">⭐</span><div>Ask for a review<small>Customer scans the code to leave a Google review</small></div></button>
       <button class="tile" data-go="arts"><span class="ic">📰</span><div>Read articles<small>For your website</small></div><span class="badge hide" id="artcount"></span></button>
     </div>
   </section>
@@ -667,8 +667,10 @@ $('rv-add').addEventListener('click', function () {
     loadRev();
   }).catch(function (e) { b.disabled = false; $('rv-status').textContent = e.message; });
 });
-$('rv-qr-btn').addEventListener('click', function () { $('rv-qr').classList.remove('hide'); });
-$('rv-qr-close').addEventListener('click', function () { $('rv-qr').classList.add('hide'); });
+function openQR() { $('rv-qr').classList.remove('hide'); history.pushState({ v: 'home', qr: 1 }, '', location.search + '#review'); }
+$('rv-tile').addEventListener('click', openQR);
+$('rv-qr-btn').addEventListener('click', openQR);
+$('rv-qr-close').addEventListener('click', function () { if (history.state && history.state.qr) history.back(); else $('rv-qr').classList.add('hide'); });
 $('rv-past-add').addEventListener('click', function () {
   var t = $('rv-past').value.trim(); if (!t) return toast('Paste at least one customer.');
   var b = this; b.disabled = true; $('rv-past-status').textContent = 'Adding...';
@@ -693,7 +695,7 @@ $('backbtn').addEventListener('click', function () { goBack(); });
 $('ph-go').addEventListener('click', function () { if (!$('ph-job').value.trim()) { toast('Type the job name first.'); $('ph-job').focus(); return; } $('ph-file').click(); });
 $('ph-file').addEventListener('change', function () { if (this.files.length) uploadFiles(this.files); this.value = ''; });
 (function () { var t = new Date(); $('c-date').value = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); })();
-window.addEventListener('popstate', function (e) { show((e.state && e.state.v) || 'home', false); });
+window.addEventListener('popstate', function (e) { $('rv-qr').classList.add('hide'); show((e.state && e.state.v) || 'home', false); });
 history.replaceState({ v: 'home' }, '', location.search);
 boot();
 </script>

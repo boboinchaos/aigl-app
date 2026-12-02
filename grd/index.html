@@ -315,6 +315,7 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
 .ok{background:var(--green);color:#fff}.no{background:#eee}
 .art h1{font-size:24px}.art h2{font-family:Inter,Arial;font-size:20px;letter-spacing:0}.art p,.art li{font-size:17px;line-height:1.5}
 .day{border-bottom:1px solid var(--line);padding:10px 0}.day .dh{font-weight:800;margin-bottom:4px}.ev{font-size:16px;padding:3px 0}.ev span{display:block;color:var(--muted);font-size:14px}.ev.none{color:#9aa0a6}
+.rvrow{display:flex;gap:8px;margin-top:8px}.rvb{flex:1;text-align:center;text-decoration:none;padding:10px;border-radius:10px;border:2px solid var(--red);background:var(--black);color:#E6E8EB;font-weight:800;font-size:15px;cursor:pointer}
 .thumbs2{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.thumbs2 img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
 </style>
 </head>
@@ -332,6 +333,7 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
       <button class="tile" data-go="photos"><span class="ic">📷</span><div>Add job photos<small>Before, during and after, every job</small></div></button>
       <a class="tile paula-link" href="#" style="text-decoration:none"><span class="ic">🎙️</span><div>Talk to Paula<small>Add to your calendar or tell us anything</small></div></a>
       <button class="tile" data-go="cal"><span class="ic">📅</span><div>My calendar<small>What's coming up</small></div></button>
+      <button class="tile" data-go="rev"><span class="ic">⭐</span><div>Ask for a review<small>After every job, plus past customers</small></div></button>
       <button class="tile" data-go="arts"><span class="ic">📰</span><div>Read articles<small>For your website</small></div><span class="badge hide" id="artcount"></span></button>
     </div>
   </section>
@@ -366,6 +368,28 @@ h2{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.02em;font
       <label class="lbl" for="c-min">How long</label>
       <select class="inp" id="c-min"><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">Half day</option><option value="480">All day (8 hrs)</option><option value="30">30 minutes</option></select>
       <button class="bigbtn" id="c-add">Add to my calendar</button>
+    </div>
+  </section>
+
+  <section id="v-rev" class="hide">
+    <h2>Google reviews</h2>
+    <div class="box hide" id="rev-wait" style="background:#fff4e5"><b>Almost ready.</b> Review requests start going out as soon as your Google Business Profile is live. You can add customers now; they'll be asked then.</div>
+    <div class="box">
+      <b>Just finished a job?</b>
+      <label class="lbl" for="rv-name">Customer name</label><input class="inp" id="rv-name" placeholder="e.g. John Smith" maxlength="80">
+      <label class="lbl" for="rv-phone">Cell phone</label><input class="inp" id="rv-phone" type="tel" placeholder="for a text from your phone" maxlength="30">
+      <label class="lbl" for="rv-email">Email</label><input class="inp" id="rv-email" type="email" placeholder="we email them for you" maxlength="120">
+      <label class="lbl" for="rv-job">What we did</label><input class="inp" id="rv-job" placeholder="e.g. bathroom remodel" maxlength="80">
+      <button class="bigbtn" id="rv-add">⭐ Ask for a review</button>
+      <div class="cap" id="rv-status"></div>
+    </div>
+    <div class="box"><b>Your list</b> <span id="rv-counts" style="color:var(--muted)"></span><div class="list" id="rv-list"></div></div>
+    <div class="box">
+      <b>Past customers</b>
+      <p style="margin:6px 0;color:var(--muted)">Paste one per line: name, phone, email, what we did. We'll ask 10 a day by email so it looks natural.</p>
+      <textarea class="inp" id="rv-past" rows="5" placeholder="John Smith, 205-555-1234, john@email.com, kitchen remodel"></textarea>
+      <button class="bigbtn" id="rv-past-add">Add past customers</button>
+      <div class="cap" id="rv-past-status"></div>
     </div>
   </section>
 
@@ -448,7 +472,7 @@ function load() {
 }
 
 // ---------- navigation (Back works) ----------
-var VIEWS = ['home', 'photos', 'cal', 'arts', 'art'];
+var VIEWS = ['home', 'photos', 'cal', 'arts', 'art', 'rev'];
 function show(v, push) {
   if (VIEWS.indexOf(v) < 0) v = 'home';
   VIEW = v;
@@ -457,6 +481,7 @@ function show(v, push) {
   window.scrollTo(0, 0);
   if (push !== false) history.pushState({ v: v }, '', location.search + (v === 'home' ? '' : '#' + v));
   if (v === 'cal') loadCal();
+  if (v === 'rev') loadRev();
 }
 function goBack() {
   if (VIEW === 'art') return show('arts');
@@ -604,6 +629,48 @@ $('art-ok').addEventListener('click', function () {
 var PAULA_PAGE = 'https://app.aigl.dev/grd-paula/';
 function paulaLink() { return PAULA_PAGE + '#t=' + encodeURIComponent(TOKEN); }
 function wirePaula() { [].forEach.call(document.querySelectorAll('.paula-link'), function (a) { a.href = paulaLink(); }); }
+
+
+// ---------- reviews ----------
+function smsHref(phone, body) { var n = String(phone || '').replace(/[^\d+]/g, ''); return 'sms:' + n + (/iPhone|iPad/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(body); }
+function loadRev() {
+  $('rv-list').innerHTML = '<div class="it"><span>Loading...</span></div>';
+  call('revList').then(function (d) {
+    $('rev-wait').classList.toggle('hide', !!d.linkReady);
+    $('rv-counts').textContent = d.counts.total ? '· ' + d.counts.reviewed + ' of ' + d.counts.total + ' reviewed' : '';
+    $('rv-list').innerHTML = d.rows.length ? d.rows.map(function (r) {
+      var btns = '';
+      if (r.status !== 'Reviewed' && r.status !== 'Opted out') {
+        if (r.phone && d.linkReady) btns += '<a class="rvb" data-rvtext="' + esc(r.id) + '" href="' + esc(smsHref(r.phone, r.sms)) + '">💬 Text it</a>';
+        btns += '<button class="rvb" data-rvmark="' + esc(r.id) + '|Reviewed">✓ They reviewed</button>';
+      }
+      return '<div class="it"><b>' + esc(r.name) + (r.job ? ' · ' + esc(r.job) : '') + '</b><span>' + esc(r.status) + (r.source === 'Past customer' ? ' · past customer' : '') + (r.sends ? ' · ' + r.sends + ' email' + (r.sends > 1 ? 's' : '') : '') + (r.texts ? ' · ' + r.texts + ' text' + (r.texts > 1 ? 's' : '') : '') + '</span>' + (btns ? '<div class="rvrow">' + btns + '</div>' : '') + '</div>';
+    }).join('') : '<div class="it"><span>Nobody yet. Add your last customer above.</span></div>';
+  }).catch(function (e) { $('rv-list').innerHTML = '<div class="it"><span>Couldn\'t load: ' + esc(e.message) + '</span></div>'; });
+}
+$('rv-add').addEventListener('click', function () {
+  var o = { name: $('rv-name').value.trim(), phone: $('rv-phone').value.trim(), email: $('rv-email').value.trim(), job: $('rv-job').value.trim() };
+  if (!o.name) return toast('Add the customer\'s name.');
+  if (!o.phone && !o.email) return toast('Add a cell phone or an email.');
+  var b = this; b.disabled = true; $('rv-status').textContent = 'Adding...';
+  call('revAdd', o).then(function (r) {
+    b.disabled = false; ['rv-name', 'rv-phone', 'rv-email', 'rv-job'].forEach(function (id) { $(id).value = ''; });
+    var row = r.row, msg = row.status === 'Asked' ? '✓ Email sent to ' + row.name + '.' : '✓ ' + row.name + ' added.';
+    if (row.phone && row.sms && row.sms.indexOf('http') > -1) { msg += ' Tap below to text them from your phone.'; $('rv-status').innerHTML = esc(msg) + '<br><a class="bigbtn" data-rvtext="' + esc(row.id) + '" style="text-align:center;text-decoration:none" href="' + esc(smsHref(row.phone, row.sms)) + '">💬 Text ' + esc(row.name.split(' ')[0]) + '</a>'; }
+    else $('rv-status').textContent = msg;
+    loadRev();
+  }).catch(function (e) { b.disabled = false; $('rv-status').textContent = e.message; });
+});
+$('rv-past-add').addEventListener('click', function () {
+  var t = $('rv-past').value.trim(); if (!t) return toast('Paste at least one customer.');
+  var b = this; b.disabled = true; $('rv-past-status').textContent = 'Adding...';
+  call('revAddMany', t).then(function (r) { b.disabled = false; $('rv-past').value = ''; $('rv-past-status').textContent = '✓ Added ' + r.added + (r.skipped ? ' (skipped ' + r.skipped + ')' : '') + '. They\'ll be asked 10 a day.'; loadRev(); })
+    .catch(function (e) { b.disabled = false; $('rv-past-status').textContent = e.message; });
+});
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-rvtext]'); if (t) { call('revTexted', t.getAttribute('data-rvtext')).then(function () { setTimeout(loadRev, 1500); }).catch(function () {}); return; }
+  var m = e.target.closest('[data-rvmark]'); if (m) { var p = m.getAttribute('data-rvmark').split('|'); m.disabled = true; call('revMark', p[0], p[1]).then(loadRev).catch(function (x) { toast(x.message); }); }
+});
 
 // ---------- clicks ----------
 document.addEventListener('click', function (e) {

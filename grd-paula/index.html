@@ -46,6 +46,9 @@ import * as chrono from "https://esm.sh/chrono-node@2.7.7";
 const EXEC = "https://script.google.com/macros/s/AKfycbxVNJObn8S805ns96aI8dg9q3k3_3yZ1x4o0ojKaEz3OVPfoM4q71T898_o1rr6EB2yhA/exec";
 const h = new URLSearchParams(location.hash.slice(1));
 let T = h.get("t") || ""; try { if (T) localStorage.setItem("grdPaulaT", T); else T = localStorage.getItem("grdPaulaT") || ""; } catch (x) {}
+let WHO = (h.get("n") || "").replace(/[^A-Za-z .'-]/g, "").slice(0, 30); try { if (WHO) localStorage.setItem("grdPaulaN", WHO); else WHO = localStorage.getItem("grdPaulaN") || ""; } catch (x) {}
+const ISPAUL = !WHO || /^paul$/i.test(WHO.trim());
+const NM = WHO || "Paul";
 if (location.hash) history.replaceState(null, "", location.pathname);
 const $ = (id) => document.getElementById(id);
 $("back").href = "/grd/" + (T ? "?d=" + T : "");
@@ -59,13 +62,13 @@ if (!T) { $("warn").style.display = "block"; $("warn").textContent = "Open Paula
 
 function prompt() {
   const now = new Date();
-  return "For this entire call you are ONLY Paula, the assistant for GRD Construction, talking with the owner, Paul Dopson, in his Command Center app. Ignore any other identity or receptionist instructions. "
+  return "For this entire call you are ONLY Paula, the assistant for GRD Construction, " + (ISPAUL ? "talking with the owner, Paul Dopson, in his Command Center app. " : "talking with " + NM + ", who works with the owner, Paul Dopson, using the GRD Command Center app. Call them " + NM + ", never Paul. The calendar is GRD's shared calendar. ") + "Ignore any other identity or receptionist instructions. "
     + "Today is " + now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + ", and it is " + now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + " Central time.\n"
-    + "You help Paul with two things: (1) putting things on his calendar, and (2) passing anything else along to Jason and the AIGL team. Everything he says is sent to Jason after the call.\n"
+    + "You help " + NM + " with two things: (1) putting things on the GRD calendar, and (2) passing anything else along to Jason and the AIGL team. Everything they say is sent to Jason after the call.\n"
     + "Talk like a friendly, quick office assistant. Short sentences. One question at a time.\n"
     + "CALENDAR: when he wants something on the calendar, make sure you know what it is (and who with), which day, the start time, and how long (or the end time). Ask only for what is missing. Then say ONE line in exactly this format with the real values:\n"
     + "\"Calendar: <what it is>, <weekday> <month> <day> at <start time> for <length>.\"\n"
-    + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Saying that line makes the app try to add it. After saying it, STOP and wait: the app will tell you right away whether it was added or whether it overlaps something. Never say it is on the calendar until the app tells you it was added. If the app says it overlaps, tell Paul what it overlaps and ask if he wants it added anyway; if he says yes, say the same Calendar line again with the word \"anyway\" at the end. Never tell him to tap anything. If he changes something, say a new Calendar line and the old one is replaced.\n"
+    + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Saying that line makes the app try to add it. After saying it, STOP and wait: the app will tell you right away whether it was added or whether it overlaps something. Never say it is on the calendar until the app tells you it was added. If the app says it overlaps, tell " + NM + " what it overlaps and ask if they want it added anyway; if they say yes, say the same Calendar line again with the word \"anyway\" at the end. Never tell him to tap anything. If he changes something, say a new Calendar line and the old one is replaced.\n"
     + "ANYTHING ELSE: repeat it back in one sentence and tell him you'll pass it to Jason. Never make up prices or promises. When he says he's done, say a short goodbye that ends with the word \"Bye.\" and nothing after it.";
 }
 const vapi = new Vapi("8126359c-d121-47eb-855d-7167d44e6f88");
@@ -76,7 +79,7 @@ orb.onclick = async () => {
   orb.textContent = "Connecting..."; $("status").textContent = "Allow the microphone if it asks.";
   try { await navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop())); }
   catch (e) { orb.textContent = "Tap to talk"; $("status").textContent = "Your phone blocked the microphone. Allow it for this page (Safari: aA in the address bar → Website Settings → Microphone → Allow), then tap again."; return; }
-  try { await vapi.start("dea2ff86-9283-4ddd-971b-42654b5f7617", { firstMessage: "Hey Paul, it's Paula. What can I do for you?", voice: { provider: "11labs", voiceId: "EXAVITQu4vr4xnSDxMaL" }, maxDurationSeconds: 900 }); }
+  try { await vapi.start("dea2ff86-9283-4ddd-971b-42654b5f7617", { firstMessage: "Hey " + NM + ", it's Paula. What can I do for you?", voice: { provider: "11labs", voiceId: "EXAVITQu4vr4xnSDxMaL" }, maxDurationSeconds: 900 }); }
   catch (e) { orb.textContent = "Tap to talk"; $("status").textContent = "Couldn't connect. Check your signal and tap again."; }
 };
 vapi.on("call-start", () => {
@@ -91,7 +94,7 @@ let hangSoon = false, hangT = null;
 function hangUp() { hangSoon = false; try { vapi.stop(); } catch (x) {} setTimeout(ended, 600); }
 vapi.on("message", (m) => {
   if (!(m && m.type === "transcript" && m.transcriptType === "final" && m.transcript)) return;
-  const who = m.role === "assistant" ? "Paula" : "Paul";
+  const who = m.role === "assistant" ? "Paula" : NM;
   lines.push(who + ": " + m.transcript); 
   if (who === "Paula") { calLine(m.transcript); if (/\b(bye|goodbye|have a good (one|day|night|evening)|take care|talk (to you )?(soon|later))\b/i.test(m.transcript)) { hangSoon = true; clearTimeout(hangT); hangT = setTimeout(hangUp, 7000); } }
 });
@@ -99,7 +102,7 @@ function ended() {
   if (!live) return; live = false; lastAdded = null; lastCard = null;
   orb.classList.remove("live", "talk"); orb.textContent = "Tap to talk"; $("end").style.display = "none";
   $("status").textContent = "Done. Jason gets a copy of what you said.";
-  if (T && lines.some((l) => l.startsWith("Paul:"))) api("note", { text: "Talked to Paula in the Command Center:\n" + lines.join("\n") }).catch(() => {});
+  if (T && lines.some((l) => l.startsWith(NM + ":"))) api("note", { text: "Talked to Paula in the Command Center:\n" + lines.join("\n") }).catch(() => {});
   lines = [];
 }
 vapi.on("call-end", ended);
@@ -125,7 +128,7 @@ function calLine(text) {
   if (dm) { const w = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, eight: 8, "half an": 0.5 }; const n = w[dm[1].toLowerCase()] != null ? w[dm[1].toLowerCase()] : Number(dm[1]); mins = /min/i.test(dm[2]) ? n : n * 60; }
   else if (/all day/i.test(rest)) mins = 480;
   if (!(mins > 0)) mins = 60;
-  const o = { type: guessType(title), title, date: s.getFullYear() + "-" + pad(s.getMonth() + 1) + "-" + pad(s.getDate()), time: pad(s.getHours()) + ":" + pad(s.getMinutes()), minutes: Math.round(mins), notes: "Added by talking to Paula in the Command Center." };
+  const o = { type: guessType(title), title, date: s.getFullYear() + "-" + pad(s.getMonth() + 1) + "-" + pad(s.getDate()), time: pad(s.getHours()) + ":" + pad(s.getMinutes()), minutes: Math.round(mins), notes: "Added by " + NM + " talking to Paula in the Command Center." };
   const label = esc(title) + "</b><div>" + esc(s.toLocaleString("en-US", { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + " · " + (mins >= 60 ? mins / 60 + " hr" : mins + " min") + "</div>";
   const card = document.createElement("div"); card.className = "card";
   card.innerHTML = "<b>📅 " + label + "<div class='row'><b>Adding to your calendar...</b></div>";
@@ -135,7 +138,7 @@ function calLine(text) {
       if (lastAdded) { try { await api("calRemove", { id: lastAdded }); } catch (x) {} if (lastCard) lastCard.remove(); lastAdded = null; }
       const res = await api("calAdd", { o: Object.assign({}, o, { force }) });
       if (res && res.conflict) {
-        tell("APP RESULT: Not added yet. It overlaps: " + res.conflict.join(", ") + ". Tell Paul that and ask if he wants it added anyway.");
+        tell("APP RESULT: Not added yet. It overlaps: " + res.conflict.join(", ") + ". Tell " + NM + " that and ask if they want it added anyway.");
         card.querySelector(".row").innerHTML = "<button class='ok'>Add anyway</button><button class='no'>Skip</button>";
         card.insertAdjacentHTML("beforeend", "<div style='color:#B86E00;margin-top:6px'>Overlaps: " + esc(res.conflict.join(", ")) + "</div>");
         card.querySelector(".ok").onclick = () => { card.querySelector(".row").innerHTML = "<b>Adding...</b>"; add(true); };
@@ -143,7 +146,7 @@ function calLine(text) {
         return;
       }
       lastAdded = res.id || null; lastCard = card;
-      tell("APP RESULT: Added to Paul's calendar for " + (res.when || "that time") + ". Tell him it's on his calendar.");
+      tell("APP RESULT: Added to the calendar for " + (res.when || "that time") + ". Tell " + NM + " it's on the calendar.");
       card.querySelector(".row").innerHTML = "<b style='color:var(--green)'>✓ On your calendar</b>" + (res.id ? "<button class='no' style='flex:0 0 auto;padding:8px 14px'>Undo</button>" : "");
       const u = card.querySelector(".no"); if (u) u.onclick = async () => { try { await api("calRemove", { id: res.id }); card.remove(); lastAdded = null; } catch (e) { alert(e.message); } };
     } catch (e) { card.querySelector(".row").innerHTML = "<b style='color:#D21F26'>Couldn't add: " + esc(e.message) + "</b>"; tell("APP RESULT: It could not be added (" + e.message + "). Tell Paul it didn't go through and you'll pass it to Jason."); }

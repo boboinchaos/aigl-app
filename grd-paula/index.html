@@ -69,7 +69,7 @@ function prompt() {
     + "CALENDAR: when he wants something on the calendar, make sure you know what it is (and who with), which day, the start time, and how long (or the end time). Ask only for what is missing. Then say ONE line in exactly this format with the real values:\n"
     + "\"Calendar: <what it is>, <weekday> <month> <day> at <start time> for <length>.\"\n"
     + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Saying that line makes the app try to add it. After saying it, STOP and wait: the app will tell you right away whether it was added or whether it overlaps something. Never say it is on the calendar until the app tells you it was added. If the app says it overlaps, tell " + NM + " what it overlaps and ask if they want it added anyway; if they say yes, say the same Calendar line again with the word \"anyway\" at the end. Never tell him to tap anything. If he changes something, say a new Calendar line and the old one is replaced.\n"
-    + "ANYTHING ELSE: repeat it back in one sentence and tell him you'll pass it to Jason. Never make up prices or promises. When he says he's done, say a short goodbye that ends with the word \"Bye.\" and nothing after it.";
+    + "ANYTHING ELSE: repeat it back as ONE line in exactly this format: \"Note for Jason: <what they need>.\" Jason's team must never see customer details, so in that line NEVER say a customer's name, address, phone number or email; say \"a customer\" or \"a lead\" instead. Then tell " + NM + " you'll pass it to Jason. Never make up prices or promises. When he says he's done, say a short goodbye that ends with the word \"Bye.\" and nothing after it.";
 }
 const vapi = new Vapi("8126359c-d121-47eb-855d-7167d44e6f88");
 let live = false, lines = [], buf = "", seen = {}, lastAdded = null, lastCard = null;
@@ -102,7 +102,13 @@ function ended() {
   if (!live) return; live = false; lastAdded = null; lastCard = null;
   orb.classList.remove("live", "talk"); orb.textContent = "Tap to talk"; $("end").style.display = "none";
   $("status").textContent = "Done. Jason gets a copy of what you said.";
-  if (T && lines.some((l) => l.startsWith(NM + ":"))) api("note", { text: "Talked to Paula in the Command Center:\n" + lines.join("\n") }).catch(() => {});
+  // The full transcript can name customers, so it goes only to Paul's CRM (the backend stores it there and
+  // adds a link). The shared Requests tab gets just Paula's "Note for Jason" lines, which carry no customer details.
+  if (T && lines.some((l) => l.startsWith(NM + ":"))) {
+    const notes = lines.filter((l) => l.startsWith("Paula:")).map((l) => (l.match(/note for jason[:.,]?\s*(.+)/i) || [])[1]).filter(Boolean);
+    const text = (WHO ? NM + " t" : "T") + "alked to Paula in the Command Center." + (notes.length ? "\nFor Jason:\n- " + notes.join("\n- ") : "\nNothing for Jason (calendar only).");
+    api("note", { text, transcript: lines.join("\n"), who: NM }).catch(() => {});
+  }
   lines = [];
 }
 vapi.on("call-end", ended);

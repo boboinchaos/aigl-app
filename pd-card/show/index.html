@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<!-- Google tag (GA4, AIGL web) -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-5DMQ4M3S"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0E10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Paul Dopson">
+<link rel="apple-touch-icon" href="../apple-touch.png">
+<link rel="icon" href="../icon-192.png">
+<link rel="manifest" href="show.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<title>Scan to connect · Paul Dopson · GRD Construction</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{min-height:100svh;color:#eef0f3;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#0E0E10;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom);-webkit-text-size-adjust:100%;position:relative}
+body::before,body::after{content:"";position:fixed;inset:-30%;z-index:0}
+body::before{background:radial-gradient(640px 640px at 20% 18%,rgba(210,31,38,.3),transparent 60%),radial-gradient(680px 680px at 82% 86%,rgba(200,205,212,.12),transparent 62%);filter:blur(10px);animation:drift 14s ease-in-out infinite alternate}
+body::after{background:radial-gradient(1200px 700px at 50% -10%,#2a0f11,transparent 60%)}
+@keyframes drift{from{transform:translate3d(-3%,-2%,0) scale(1)}to{transform:translate3d(3%,2%,0) scale(1.1)}}
+.stage{position:relative;z-index:1;width:100%;max-width:560px;display:flex;flex-direction:column;align-items:center;gap:clamp(12px,2.6svh,22px)}
+.logo{width:clamp(70px,12svh,96px);height:clamp(70px,12svh,96px);border-radius:18px;background:url(../avatar.jpg) center/cover;box-shadow:0 0 0 2px #D21F26,0 0 34px rgba(210,31,38,.5)}
+.qrbox{background:#fff;border-radius:26px;padding:16px;box-shadow:0 40px 120px rgba(0,0,0,.6),0 0 0 1px rgba(210,31,38,.3),0 0 70px rgba(210,31,38,.25);animation:pulse 3.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 40px 120px rgba(0,0,0,.6),0 0 0 1px rgba(210,31,38,.3),0 0 50px rgba(210,31,38,.18)}50%{box-shadow:0 40px 120px rgba(0,0,0,.6),0 0 0 1px rgba(210,31,38,.5),0 0 90px rgba(210,31,38,.4)}}
+.qrbox img{display:block;width:min(56vw,250px,34svh);height:auto;aspect-ratio:1}
+.cta{text-align:center}
+.cta h1{font-size:clamp(24px,6vw,34px);font-weight:800}
+.cta p{color:#a8adb6;font-size:clamp(14px,3.6vw,17px);margin-top:6px}
+.who{text-align:center}
+.who .n{font-family:Anton,Impact,sans-serif;font-size:clamp(24px,6vw,30px);letter-spacing:.05em;background:linear-gradient(180deg,#FAFBFC 0%,#D9DCE1 48%,#BFC3C9 52%,#EEF0F3 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.who .r{color:#a8adb6;font-size:14px;margin-top:2px}
+.open{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,#D21F26,#a3151b);color:#fff;border:0;cursor:pointer;font-family:inherit;font-weight:800;font-size:18px;border-radius:99px;padding:16px 30px;animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(210,31,38,.55),0 10px 28px rgba(210,31,38,.25)}50%{box-shadow:0 0 0 9px rgba(210,31,38,0),0 10px 34px rgba(210,31,38,.45)}}
+.hint{color:#6b7079;font-size:12px}
+.back{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:14px;z-index:5;color:#fff;text-decoration:none;font-weight:700;font-size:15px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:99px;padding:8px 14px;backdrop-filter:blur(6px)}
+#aigl-call{position:fixed;inset:0;z-index:700;background:rgba(10,10,12,.95);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;text-align:center;padding:20px}
+#aigl-call.on{display:flex}
+.vorb{width:140px;height:140px;border-radius:50%;background:#fff url(https://www.grdrenovators.com/assets/paula-hardhat.png) center/cover;animation:vpulse 1.6s ease-out infinite}
+.vorb.live{animation:vpulse2 1.1s ease-out infinite}
+@keyframes vpulse{0%{box-shadow:0 0 0 0 rgba(210,31,38,.6)}100%{box-shadow:0 0 0 42px rgba(210,31,38,0)}}
+@keyframes vpulse2{0%{box-shadow:0 0 0 0 rgba(59,209,111,.6)}100%{box-shadow:0 0 0 42px rgba(59,209,111,0)}}
+#vstatus{font:800 20px Inter,system-ui}#vhint{color:#a8adb6;font-size:14px;max-width:300px}
+#aigl-hang{margin-top:8px;background:#D21F26;color:#fff;border:0;border-radius:99px;padding:13px 30px;font:800 15px Inter,system-ui;cursor:pointer}
+</style>
+<!-- Meta Pixel (AIGL Website dataset) -->
+<script>
+!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init','2107887133449610');fbq('track','PageView');
+window.aiglTrack=function(ev,data){try{var id=ev+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);fbq('track',ev,data||{},{eventID:id});if(window.gtag){gtag('event',{Lead:'generate_lead',CompleteRegistration:'sign_up',ViewContent:'view_item'}[ev]||ev,data||{});}return id;}catch(e){}};
+</script>
+<noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2107887133449610&ev=PageView&noscript=1"/></noscript>
+</head>
+<body>
+<a class="back" href="../">&lsaquo; Back to card</a>
+<div class="stage">
+  <div class="logo" role="img" aria-label="GRD Construction logo"></div>
+  <div class="cta"><h1>Scan to connect</h1><p>Point your camera here, no app needed</p></div>
+  <a href="../" aria-label="Back to Paul's card"><div class="qrbox"><img src="../qr.png" alt="Scan to open Paul Dopson's card"></div></a>
+  <div class="who"><div class="n">PAUL DOPSON</div><div class="r">Owner · GRD Construction LLC</div></div>
+  <button class="open" id="aigl-voice" type="button">🎤 <span id="aigl-voice-label">Talk to Paula, GRD's AI</span></button>
+  <div class="hint">app.aigl.dev/pd-card</div>
+</div>
+<div id="aigl-call">
+  <div class="vorb" id="vorb"></div>
+  <div id="vstatus">Connecting…</div>
+  <div id="vhint">Allow the microphone, then talk naturally. Ask about a remodel or repair, or book a free estimate.</div>
+  <button id="aigl-hang">End call</button>
+</div>
+<script type="module">
+const PUBLIC_KEY = "30c43283-29ce-4d38-8e8d-8485132eb406";
+const ASSISTANT_ID = "46c59490-d19e-42eb-9ddd-aacc36305c15";
+const IDLE = "Talk to Paula, GRD's AI";
+const label = document.getElementById('aigl-voice-label'), panel = document.getElementById('aigl-call'), orb = document.getElementById('vorb'), vstatus = document.getElementById('vstatus');
+let vapi = null, live = false, starting = false;
+function reset(msg){ live=false; starting=false; orb.classList.remove('live'); label.textContent = IDLE; if (msg) vstatus.textContent = msg; }
+async function getVapi(){
+  if (vapi) return vapi;
+  const mod = await import("https://esm.sh/@vapi-ai/web@2.3.10");
+  const Vapi = mod.default || mod.Vapi;
+  vapi = new Vapi(PUBLIC_KEY);
+  vapi.on('call-start', () => { live = true; starting = false; vstatus.textContent = "You're connected, go ahead"; orb.classList.add('live'); });
+  vapi.on('speech-start', () => { vstatus.textContent = "Paula is talking…"; });
+  vapi.on('speech-end', () => { if (live) vstatus.textContent = 'Listening…'; });
+  vapi.on('call-end', () => { reset(); panel.classList.remove('on'); });
+  vapi.on('error', () => { reset("Couldn't connect. Allow the microphone and try again, or call (205) 479-3661."); });
+  return vapi;
+}
+document.getElementById('aigl-voice').addEventListener('click', async () => {
+  if (starting || live) return;
+  starting = true; label.textContent = 'Connecting…'; panel.classList.add('on'); vstatus.textContent = 'Connecting…';
+  try { if (window.aiglTrack) aiglTrack('Lead', {content_name: 'pd-card show voice call'}); } catch (x) {}
+  try { const v = await getVapi(); await v.start(ASSISTANT_ID, { firstMessage: "Hey, this is Paula with GRD Construction, Paul Dopson's company. What can I help you with today?" }); }
+  catch (e) { reset("Couldn't connect. Allow the microphone and try again, or call (205) 479-3661."); }
+});
+document.getElementById('aigl-hang').addEventListener('click', () => { try { vapi && vapi.stop(); } catch (x) {} panel.classList.remove('on'); reset(); });
+</script>
+<!-- Cloudflare Web Analytics --><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "58d539f11ece436da2c2a887479d7c37"}'></script><!-- End Cloudflare Web Analytics -->
+</body></html>

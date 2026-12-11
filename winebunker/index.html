@@ -277,7 +277,7 @@ function send(){const t=inp.value.trim();if(!t)return;inp.value='';handle(t);}
 import Vapi from "https://esm.sh/@vapi-ai/web@2.3.10";
 const PUBLIC_KEY = "8126359c-d121-47eb-855d-7167d44e6f88";
 const ASSISTANT_ID = "dea2ff86-9283-4ddd-971b-42654b5f7617";
-const vapi = new Vapi(PUBLIC_KEY);
+const vapi = new Vapi(PUBLIC_KEY); (function(v,b){if(!v||v.__aiglTag)return;const s=v.start.bind(v);v.start=function(a,o){const r=[].slice.call(arguments,2);o=Object.assign({},o||{});o.metadata=Object.assign({},o.metadata,{business:b,page:location.pathname,site:location.host});return s.apply(null,[a,o].concat(r));};v.__aiglTag=1;})(vapi,"Wine Bunker");
 const btn = document.getElementById('wb-voice-btn'), label = document.getElementById('wb-voice-label');
 const panel = document.getElementById('wb-call'), orb = document.getElementById('vorb'), vstatus = document.getElementById('vstatus');
 let live = false, starting = false;

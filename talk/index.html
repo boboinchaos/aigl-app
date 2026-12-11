@@ -117,7 +117,7 @@ function save(done) {
     body: JSON.stringify({ session, source: SOURCE, transcript: lines, done: !!done, utm, page: location.href.split("#")[0] }) }).catch(() => {});
 }
 function queueSave() { keep(); clearTimeout(saveTimer); saveTimer = setTimeout(() => save(false), 1500); }
-const vapi = new Vapi(PUBLIC_KEY);
+const vapi = new Vapi(PUBLIC_KEY); (function(v,b){if(!v||v.__aiglTag)return;const s=v.start.bind(v);v.start=function(a,o){const r=[].slice.call(arguments,2);o=Object.assign({},o||{});o.metadata=Object.assign({},o.metadata,{business:b,page:location.pathname,site:location.host});return s.apply(null,[a,o].concat(r));};v.__aiglTag=1;})(vapi,"AIGL - Scout discovery call");
 const orb = $("orb"), status = $("status"), cap = $("cap"), hang = $("hang");
 orb.addEventListener("click", async () => {
   if (live) return; if (starting) return;

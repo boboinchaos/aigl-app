@@ -71,7 +71,7 @@ function prompt() {
     + "Example: \"Calendar: Estimate with John Smith at his house, Thursday December 4 at 2 PM for 2 hours.\" Saying that line makes the app try to add it. After saying it, STOP and wait: the app will tell you right away whether it was added or whether it overlaps something. Never say it is on the calendar until the app tells you it was added. If the app says it overlaps, tell " + NM + " what it overlaps and ask if they want it added anyway; if they say yes, say the same Calendar line again with the word \"anyway\" at the end. Never tell him to tap anything. If he changes something, say a new Calendar line and the old one is replaced.\n"
     + "ANYTHING ELSE: repeat it back in one sentence and tell him you'll pass it to Jason. Never make up prices or promises. When he says he's done, say a short goodbye that ends with the word \"Bye.\" and nothing after it.";
 }
-const vapi = new Vapi("8126359c-d121-47eb-855d-7167d44e6f88");
+const vapi = new Vapi("8126359c-d121-47eb-855d-7167d44e6f88"); (function(v,b){if(!v||v.__aiglTag)return;const s=v.start.bind(v);v.start=function(a,o){const r=[].slice.call(arguments,2);o=Object.assign({},o||{});o.metadata=Object.assign({},o.metadata,{business:b,page:location.pathname,site:location.host});return s.apply(null,[a,o].concat(r));};v.__aiglTag=1;})(vapi,"GRD Construction");
 let live = false, lines = [], buf = "", seen = {}, lastAdded = null, lastCard = null;
 const orb = $("orb");
 orb.onclick = async () => {

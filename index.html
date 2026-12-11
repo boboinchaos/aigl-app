@@ -99,6 +99,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 <div id="qa-sheet" role="dialog" aria-label="My apps"><div id="qa-box">
   <h2>My apps</h2>
   <a class="qa-tile" href="console/" id="qa-console"><i style="background:#FF7A45">🔥</i><div>Hot · Leads · Articles<small>What needs you, every lead, and articles to approve</small></div></a>
+  <a class="qa-tile" href="console/#cl" id="qa-cl"><i style="background:#3BE38F;color:#07090D">🏗</i><div>Construction Leads<small>5 sites: calls, leads, Google and the checklist</small></div></a>
   <a class="qa-tile" href="https://spam-agent.vercel.app/dashboard?donna=1" target="_blank" rel="noopener"><i style="background:#F5C451;color:#07090D">D</i><div>Donna<small>Ask about your email, bills and calls</small></div></a>
   <a class="qa-tile" href="https://penny-jade-pi.vercel.app" target="_blank" rel="noopener"><i style="background:#1F9D6B">$</i><div>Penny<small>Your money, bills and Bill check</small></div></a>
   <button class="qa-tile" id="qa-card-open"><i style="background:#4C8DFF">▣</i><div>My business card<small>Show the QR so people can save your contact</small></div></button>
@@ -117,6 +118,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   document.getElementById('qa-card-close').onclick=function(){cd.classList.remove('on')};
   var cw=document.getElementById('qa-con'),cf=document.getElementById('qa-con-frame');
   document.getElementById('qa-console').onclick=function(e){e.preventDefault();sh.classList.remove('on');cf.src='console/?t='+Date.now();cw.style.display='block'};
+  document.getElementById('qa-cl').onclick=function(e){e.preventDefault();sh.classList.remove('on');cf.src='console/?t='+Date.now()+'#cl';cw.style.display='block'};
   window.addEventListener('message',function(e){if(e.data==='cc-close'){cw.style.display='none';cf.src='about:blank'}});
 })();
 </script>

@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07090D">
 <meta name="robots" content="noindex, nofollow">
-<title>AIGL Console: Hot, Leads, Articles</title>
+<title>AIGL Console: Hot, Leads, Articles, Sites</title>
 <link rel="icon" href="/icons/favicon-32.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
@@ -63,6 +63,7 @@ details summary{cursor:pointer;color:var(--mute);font-weight:700;font-size:13px;
   <button data-v="leads"><b>🎯</b>Leads<span class="badge" id="bl" hidden></span></button>
   <button data-v="articles"><b>📝</b>Articles<span class="badge" id="ba" hidden></span></button>
   <button data-v="insights"><b>📈</b>Insights</button>
+  <button data-v="cl"><b>🏗</b>Sites</button>
 </nav>
 <div id="toast"></div>
 <script>
@@ -82,10 +83,11 @@ function load(){if(!key){M.innerHTML='<div class="card"><div class="t">Sign in t
   call('data').then(function(j){D=j;badges();render()}).catch(function(e){if(/signed in/.test(e.message)){key='';try{localStorage.removeItem(KK)}catch(x){}return load()}M.innerHTML='<div class="empty">Could not load: '+esc(e.message)+'</div>'})}
 function badges(){var h=D.hot.length+D.leads.filter(function(l){return l.status==='Waiting on Jason'&&!l.done}).length,a=D.articles.filter(function(x){return x.status!=='approved'}).length,l=D.leads.filter(function(x){return x.hot&&!x.done}).length;
   [['bh',h],['ba',a],['bl',l]].forEach(function(p){var e=document.getElementById(p[0]);e.hidden=!p[1];e.textContent=p[1]})}
-function go(v){view=v;open=null;focusLead=null;location.hash=v;document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===v)});render();scrollTo(0,0)}
+function go(v){if(v==='cl')DC=null;view=v;open=null;focusLead=null;location.hash=v;document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===v)});render();scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){go(b.dataset.v)}});
 function stPill(s){var c=/Waiting/.test(s)?'h':/Interview|Offer|Won|Replied|Viewed/.test(s)?'g':'';return '<span class="pill '+c+'">'+esc(s)+'</span>'}
-function render(){document.getElementById('h').textContent={hot:'Hot right now',leads:'Leads',articles:'Articles',insights:'Who\'s paying attention'}[view];
+function render(){document.getElementById('h').textContent={hot:'Hot right now',leads:'Leads',articles:'Articles',insights:'Who\'s paying attention',cl:'Construction Leads'}[view];
+  if(view==='cl')return rCL();
   if(view==='hot')return rHot(); if(view==='leads')return rLeads(); if(view==='insights')return rIns(); if(open!=null)return rArticle(); rArticles()}
 function rIns(){var V=D.views||[],S=D.social||[],wk=Date.now()-7*864e5;
   function cnt(arr,f){var o={};arr.forEach(function(x){var k=f(x);o[k]=(o[k]||0)+1});return Object.keys(o).map(function(k){return [k,o[k]]}).sort(function(a,b){return b[1]-a[1]})}
@@ -112,7 +114,7 @@ function openArticle(id){var i=D.articles.findIndex(function(a){return a.id===id
 var focusLead=null;
 function openLead(id){view='leads';location.hash='leads';navOn();var l=D.leads.find(function(x){return x.id===id});lf=l&&l.done?'done':'all';focusLead=id;render();
   var el=M.querySelector('[data-lead="'+id+'"]');if(el){el.scrollIntoView({block:'start'});scrollBy(0,-70)}}
-function navOn(){document.getElementById('h').textContent={hot:'Hot right now',leads:'Leads',articles:'Articles',insights:'Who\'s paying attention'}[view];document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===view)})}
+function navOn(){document.getElementById('h').textContent={hot:'Hot right now',leads:'Leads',articles:'Articles',insights:'Who\'s paying attention',cl:'Construction Leads'}[view];document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===view)})}
 function undo(msg,fn){var e=document.getElementById('toast');e.innerHTML=esc(msg)+' · <a href="#" id="undo" style="color:#3BE38F">Undo</a>';e.style.display='block';clearTimeout(e._t);
   document.getElementById('undo').onclick=function(ev){ev.preventDefault();e.style.display='none';fn()};e._t=setTimeout(function(){e.style.display='none'},6000)}
 var STAT=['Prospect','Applied','Viewed','Interview','Offer','Rejected','Waiting on Jason','Pitched','Replied','Won','Lost'];
@@ -163,6 +165,47 @@ function rArticle(){var a=D.articles[open],ok=a.status==='approved';
   var sv=document.getElementById('sv');if(sv)sv.onclick=function(){save()};
   var ap=document.getElementById('ap');if(ap)ap.onclick=function(){if(!confirm('Publish "'+a.title+'" live on app.aigl.dev/articles?'))return;save().then(function(){return call('approveArticle',{id:a.id})}).then(function(){a.status='approved';badges();rArticle();toast('Approved. It\'s live.')})};
   var un=document.getElementById('un');if(un)un.onclick=function(){call('unapproveArticle',{id:a.id}).then(function(){a.status='draft';badges();rArticle();toast('Taken down')})}}
+/* Construction Leads tab: the 5 rank-and-rent sites, their calls and leads, and the campaign checklist (Supabase function "cl"). */
+var CLAPI='https://tznmjoeovqvnwcjxrohq.supabase.co/functions/v1/cl',DC=null,clBusy=false;
+function clCall(action,body){body=body||{};body.action=action;return fetch(CLAPI,{method:'POST',headers:{'content-type':'application/json','x-cc-key':key},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||r.status);return j})})}
+function ago(t){if(!t)return 'never';var m=Math.round((Date.now()-new Date(t))/6e4);return m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'}
+function digits(p){return String(p||'').replace(/[^\d+]/g,'')}
+function rCL(){navOn();if(!DC){M.innerHTML='<div class="empty">Loading Construction Leads…</div>';clCall('data').then(function(j){DC=j;rCL();
+    var old=(j.sites||[]).some(function(s){return !s.checked_at||Date.now()-new Date(s.checked_at)>12*36e5});
+    if(old&&!clBusy){clBusy=true;clCall('runNow').then(function(){return clCall('data')}).then(function(k){DC=k;clBusy=false;if(view==='cl')rCL()}).catch(function(){clBusy=false})}
+  }).catch(function(e){M.innerHTML='<div class="empty">Could not load: '+esc(e.message)+'</div>'});return}
+  var S=DC.sites||[],E=DC.events||[],C=DC.checklist||[],d30=Date.now()-30*864e5;
+  var real=E.filter(function(e){return (e.kind==='call'||e.kind==='lead')&&!e.is_test});
+  var calls30=real.filter(function(e){return e.kind==='call'&&new Date(e.at)>d30}).length,leads30=real.filter(function(e){return e.kind==='lead'&&new Date(e.at)>d30}).length;
+  var up=S.filter(function(s){return s.up}).length,hidden=S.filter(function(s){return s.indexable===false}).length,noga=S.filter(function(s){return s.has_ga===false}).length;
+  var head=hidden?(hidden===S.length?'Google can\'t list any of the '+S.length+' sites yet':hidden+' of '+S.length+' sites are hidden from Google'):up<S.length?(S.length-up)+' site'+(S.length-up>1?'s are':' is')+' down':'All '+S.length+' sites are up and open to Google';
+  var why=hidden?'Each home page carries a "noindex" tag, which tells Google not to show it. Turn on search indexing in each site\'s settings.':noga?'No Google Analytics on '+noga+' of the sites yet, so visits aren\'t counted.':'';
+  var h='<div class="card'+(hidden||up<S.length?' hot':'')+'"><div class="t">'+esc(head)+'</div>'+(why?'<div class="s" style="margin-top:4px">'+esc(why)+'</div>':'')+'</div>';
+  h+='<div class="row" style="gap:10px">'+[['Sites up',up+'/'+S.length],['Calls · 30 days',calls30],['Leads · 30 days',leads30]].map(function(p){return '<div class="card" style="flex:1;text-align:center;min-width:90px"><div class="s">'+p[0]+'</div><div class="t" style="font-size:26px">'+p[1]+'</div></div>'}).join('')+'</div>';
+  var openE=real.filter(function(e){return !e.handled});
+  if(openE.length){h+='<div class="t" style="margin:14px 2px 8px">Callers and leads to answer</div>';openE.forEach(function(e){var site=S.find(function(s){return s.slug===e.slug}),p=digits(e.contact_phone);
+    h+='<div class="card hot"><div class="row"><span class="pill h">'+(e.kind==='call'?'📞 Call':'📝 Lead')+'</span><span class="s">'+esc(site?site.town:'Site not named')+' · '+new Date(e.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'</span></div><div style="margin-top:6px">'+esc(e.detail||e.title)+'</div><div class="row" style="margin-top:10px">'+
+      (p?'<a class="b p" style="color:#04110A" href="tel:'+esc(p)+'">Call back</a><a class="b" href="sms:'+esc(p)+'">Text</a>':'')+
+      (e.contact_email?'<a class="b" href="mailto:'+esc(e.contact_email)+'?subject='+encodeURIComponent('Your '+(site?site.town+' ':'')+'remodeling request')+'">Email</a>':'')+
+      '<button class="b w" data-hd="'+e.id+'">Done ✓</button></div></div>'})}
+  h+='<div class="t" style="margin:14px 2px 8px">Sites</div>';
+  S.forEach(function(s){var c=real.filter(function(e){return e.slug===s.slug&&e.kind==='call'&&new Date(e.at)>d30}).length,l=real.filter(function(e){return e.slug===s.slug&&e.kind==='lead'&&new Date(e.at)>d30}).length;
+    h+='<div class="card"><div class="row"><div class="t" style="flex:1">'+esc(s.town)+'</div>'+(s.up?'<span class="pill g">Up</span>':'<span class="pill h">Down</span>')+(s.indexable===false?'<span class="pill h">Hidden from Google</span>':s.indexable?'<span class="pill g">Open to Google</span>':'')+(s.has_ga?'<span class="pill g">Analytics</span>':'<span class="pill">No analytics</span>')+'</div>'+
+      '<div class="s" style="margin-top:4px">'+esc(s.domain)+' · '+c+' call'+(c===1?'':'s')+', '+l+' lead'+(l===1?'':'s')+' in 30 days'+(s.host?' · '+esc(s.host):'')+'</div>'+
+      '<div class="row" style="margin-top:10px"><a class="b" href="https://'+esc(s.domain)+'" target="_blank" rel="noopener">Open site</a><a class="b" href="https://search.google.com/search-console?resource_id='+encodeURIComponent('sc-domain:'+s.domain)+'" target="_blank" rel="noopener">Search Console</a>'+(s.phone?'<a class="b" href="tel:'+esc(s.phone)+'">Test the line</a>':'')+'</div></div>'});
+  var dn=C.filter(function(c){return c.done}).length;
+  h+='<div class="t" style="margin:14px 2px 8px">Checklist · '+dn+' of '+C.length+' done</div><div style="height:6px;border-radius:3px;background:#1E2738;margin:0 2px 10px"><div style="height:6px;border-radius:3px;background:#3BE38F;width:'+(C.length?100*dn/C.length:0)+'%"></div></div><div class="card">';
+  C.forEach(function(c){h+='<div class="row" style="padding:8px 0;border-top:1px solid #1E2738;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" data-ck="'+c.id+'"'+(c.done?' checked':'')+(c.auto?' disabled':'')+' style="width:22px;height:22px;flex:none;margin-top:1px"><div style="flex:1"><div style="'+(c.done?'color:#8B95A7;text-decoration:line-through':'')+'">'+esc(c.item)+'</div>'+(c.detail||c.auto?'<div class="s">'+esc(c.detail||'')+(c.auto?' Ticks itself when the daily check sees it.':'')+'</div>':'')+'</div>'+(c.auto?'':'<button class="b w" style="padding:2px 8px" data-cdel="'+c.id+'" aria-label="Remove">×</button>')+'</div>'});
+  h+='<div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="cadd" placeholder="Add a checklist item"><button class="b" id="caddb">Add</button></div></div>';
+  var rest=E.filter(function(e){return e.is_test||e.kind==='google'||e.handled});
+  if(rest.length)h+='<details><summary>Earlier activity, tests and Google notices ('+rest.length+')</summary>'+rest.map(function(e){var site=S.find(function(s){return s.slug===e.slug});return '<div class="card" style="margin-top:8px"><div class="s">'+new Date(e.at).toLocaleDateString()+' · '+esc(site?site.town:'Site not named')+' · '+(e.is_test?'Test':e.kind==='google'?'Google':e.kind==='call'?'Call':'Lead')+(e.handled&&!e.is_test&&e.kind!=='google'?' · done':'')+'</div><div style="margin-top:4px">'+esc(e.detail||e.title)+'</div>'+(e.handled&&(e.kind==='call'||e.kind==='lead')&&!e.is_test?'<button class="b w" style="margin-top:6px" data-hu="'+e.id+'">Reopen</button>':'')+'</div>'}).join('')+'</details>';
+  h+='<div class="s" style="text-align:center;margin-top:14px">Sites checked '+ago((S[0]||{}).checked_at)+' · mail read '+ago(DC.mail_checked_at)+'<br><button class="b w" id="crun">'+(clBusy?'Checking…':'Check the sites now')+'</button></div>';
+  M.innerHTML=h;
+  M.querySelectorAll('[data-hd],[data-hu]').forEach(function(b){b.onclick=function(){var id=+(b.dataset.hd||b.dataset.hu),v=!!b.dataset.hd;clCall('handled',{id:id,handled:v}).then(function(){var e=E.find(function(x){return x.id===id});e.handled=v;rCL();if(v)undo('Marked done',function(){return clCall('handled',{id:id,handled:false}).then(function(){e.handled=false;rCL()})})})}});
+  M.querySelectorAll('[data-ck]').forEach(function(b){b.onchange=function(){var id=+b.dataset.ck,c=C.find(function(x){return x.id===id});clCall('check',{id:id,done:b.checked}).then(function(){c.done=b.checked;rCL()})}});
+  M.querySelectorAll('[data-cdel]').forEach(function(b){b.onclick=function(){var id=+b.dataset.cdel;if(!confirm('Remove this checklist item?'))return;clCall('delCheck',{id:id}).then(function(){DC.checklist=C.filter(function(x){return x.id!==id});rCL()})}});
+  document.getElementById('caddb').onclick=function(){var v=document.getElementById('cadd').value.trim();if(!v)return;clCall('addCheck',{item:v}).then(function(){return clCall('data')}).then(function(j){DC=j;rCL();toast('Added')})};
+  document.getElementById('crun').onclick=function(){if(clBusy)return;clBusy=true;rCL();clCall('runNow').then(function(r){return clCall('data').then(function(j){DC=j;clBusy=false;rCL();toast(r.skipped?'Checked a few minutes ago':'Checked')})}).catch(function(e){clBusy=false;rCL();toast('Check failed: '+e.message)})}}
 var cc=document.getElementById('cclose');if(window.parent!==window)cc.onclick=function(e){e.preventDefault();try{window.parent.postMessage('cc-close','*')}catch(x){}};
 load();
 })();
